@@ -12,6 +12,21 @@ from onnx import helper
 
 from .HLSWriter import  HLSWriter
 
+
+def dense_weights_hwc(weights, group):
+    """Reorder ONNX Conv weights [Co, Ci/group, kh, kw] to [Ci, kh, kw, Co].
+
+    The PE multiplies each input channel by a vector of all Co weights, so a
+    grouped Conv is stored as a dense Conv whose cross-group weights are zero.
+    """
+    co, ci_per_group, kh, kw = weights.shape
+    co_per_group = co // group
+    dense = np.zeros((ci_per_group * group, kh, kw, co))
+    for o in range(co):
+        g = o // co_per_group
+        dense[g * ci_per_group:(g + 1) * ci_per_group, :, :, o] = weights[o]
+    return dense
+
 #buffers
 class ConvWriter(HLSWriter):
 
@@ -22,6 +37,7 @@ class ConvWriter(HLSWriter):
 
         
         pads = [0, 0, 0, 0]  # Default value for pads
+        group = 1            # ONNX default: normal (not grouped) convolution
 
         for attr in node.attribute:
             if attr.name == "pads":
@@ -668,27 +684,8 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
 
         print(enter_id)
         print(self.init.parameters_values[enter_id].shape)
-        # start reshaping:
-        k, d, h, w = self.init.parameters_values[enter_id].shape
-
-        wanted_shape = (d,h,w,k)
-        weight_values = np.zeros(shape = wanted_shape)
-
-        # custom reshaping of values
-        # filters
-        for index_k, k1 in enumerate(self.init.parameters_values[enter_id]):
-
-            # channels
-            for index_d, d1 in enumerate(k1):
-
-                # height
-                for index_h, h1 in enumerate(d1):
-
-                    # width
-                    for index_w, value in enumerate(h1):
-
-                        # reordering
-                        weight_values[index_d][index_h][index_w][index_k] = value
+        # [Co, Ci/group, kh, kw] -> [Ci, kh, kw, Co], the order the weight actor streams
+        weight_values = dense_weights_hwc(self.init.parameters_values[enter_id], self.group)
         print("DEBUG - Weights reshaped for layer {}: {}".format(self.name, weight_values.shape))
         weight_values = str(weight_values.tolist())
 
