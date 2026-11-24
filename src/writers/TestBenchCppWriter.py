@@ -492,7 +492,7 @@ class TestBenchCppWriter():
                 map_of_out_elements["output_0"] = writer_node.output_[0]
 
             # if the node is Concat, I can have more than one input and no parameters
-            elif (writer_node.operation == "Concat"):
+            elif (writer_node.operation == "Concat" or writer_node.operation == "Add"):
 
                 # identify every input
                 for index, enter_id in enumerate(writer_node.input_):

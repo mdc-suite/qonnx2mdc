@@ -17,7 +17,7 @@ from math import log2, ceil
 
 #check how to make this imports correctly
 #maybe a python package with a __init__.py file is required
-from writers import ConvWriter, GemmWriter, ReluWriter, BatchNormalizationWriter, MaxPoolWriter, SigmoidWriter, GlobalAveragePoolWriter , ConcatWriter# Import your layer writer functions
+from writers import ConvWriter, GemmWriter, ReluWriter, BatchNormalizationWriter, MaxPoolWriter, SigmoidWriter, GlobalAveragePoolWriter , ConcatWriter, AddWriter # Import your layer writer functions
 from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
@@ -103,7 +103,8 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
         "MaxPool": MaxPoolWriter,
         "Sigmoid": SigmoidWriter,
         "GlobalAveragePool": GlobalAveragePoolWriter,
-        "Concat": ConcatWriter
+        "Concat": ConcatWriter,
+        "Add": AddWriter
         # Add more mappings for other layer types as needed
     }
 
@@ -372,6 +373,14 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 "OUTPUT": prev_layer_size
                 }
 
+            elif node.op_type == "Add":
+                # the sum of two values can need one more integer bit: use the MAC precision
+                output_info[node.name]={
+                "OP_TYPE": node.op_type,
+                "DATATYPE": "ap_fixed",
+                "INPUT": prev_layer_size,
+                "OUTPUT": mac_size
+                }
             elif node.op_type == "Concat":
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,

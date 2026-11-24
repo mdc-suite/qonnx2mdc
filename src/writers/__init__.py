@@ -11,6 +11,7 @@ from .GemmWriter import GemmWriter
 from .BatchNormalizationWriter import BatchNormalizationWriter
 from .SigmoidWriter import SigmoidWriter
 from .ConcatWriter import ConcatWriter
+from .AddWriter import AddWriter
 from .GlobalAveragePoolWriter import GlobalAveragePoolWriter
 
 
@@ -21,6 +22,7 @@ mapping = {"Conv": ConvWriter,
            "BatchNormalization": BatchNormalizationWriter,
            "Sigmoid": SigmoidWriter,
            "Concat": ConcatWriter,
+           "Add": AddWriter,
            "GlobalAveragePool": GlobalAveragePoolWriter
            }
 
