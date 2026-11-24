@@ -230,6 +230,15 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
 
         # Initialize variables to store the extracted information
         output_info = {}
+
+        def quant_after(node, fallback):
+            # [bits, integer bits] of a fixed-point Quant right after `node`, else `fallback`
+            successors = onnx_model.find_direct_successors(node)
+            if successors and successors[0].op_type == "Quant":
+                dtype = model.get_tensor_datatype(successors[0].output[0])
+                if dtype != "FLOAT32":
+                    return [dtype.bitwidth(), dtype.bitwidth() - dtype.frac_bits()]
+            return fallback
         
 
         output_info[init.net_input]={
@@ -282,7 +291,7 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 "DATATYPE": "ap_fixed",
                 "INPUT": prev_layer_size,
                 "COEFF": default_precision,
-                "OUTPUT": default_precision
+                "OUTPUT": quant_after(node, default_precision)
                 }
             elif node.op_type == "Sigmoid":
                 output_info[node.name]={
@@ -379,7 +388,7 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 "OP_TYPE": node.op_type,
                 "DATATYPE": "ap_fixed",
                 "INPUT": prev_layer_size,
-                "OUTPUT": mac_size
+                "OUTPUT": quant_after(node, mac_size)
                 }
             elif node.op_type == "Concat":
                 output_info[node.name]={

@@ -54,7 +54,7 @@ class BatchNormalizationWriter(HLSWriter):
         
             #ap_fixed_INP_int , ap_fixed_INP_tot,ap_fixed_OUT_int , ap_fixed_OUT_tot, ap_fixed_COEFF_int , ap_fixed_COEFF_tot = self.get_my_size()
             ap_fixed_INP_tot, _ = self.get_MAC_size()
-            ap_fixed_OUT_tot, _ = self.get_MAC_size()
+            _, _, _, ap_fixed_OUT_tot, _, _ = self.get_my_size()
             # initializations of the variables that will contain
             # inputs and outputs templates of the layer
             inputs_actor = ""
@@ -414,11 +414,12 @@ Loop_interno:for (pin = 0; pin < in_s_d_BBB; pin++){
 
         #output
         #tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
-        value1, value2 = self.get_MAC_size()
-        tmp = template_ap_fixed.replace("BBB", str(value1)).replace("CCC", str(value2))
+        # output type from the json: the precision of a following Quant, if any
+        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot)).replace("CCC", str(ap_fixed_OUT_int))
         content_file = content_file.replace("XXX",tmp)
         template_types = template_types.replace("XXX",tmp)
-        
+
+        value1, value2 = self.get_MAC_size()
         tmp = template_ap_fixed.replace("BBB", str(value1)).replace("CCC", str(value2))
         content_file = content_file.replace("YYY", tmp)
         template_types = template_types.replace("YYY", tmp)
