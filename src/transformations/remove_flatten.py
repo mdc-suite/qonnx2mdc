@@ -36,7 +36,11 @@ class RemoveFlatten(Transformation):
                         successors[0].input.insert(0, input_name)
                 else:
                     print("last node")
+                    # the predecessor takes the graph output name but keeps its own 4D shape
+                    shape = wrap.get_tensor_shape(predecessors[0].output[0])
                     predecessors[0].output[0] = wrap.graph.output[0].name
+                    if shape is not None:
+                        wrap.set_tensor_shape(wrap.graph.output[0].name, shape)
                 
                 # Remove the Reshape node
                 wrap.graph.node.remove(node)
