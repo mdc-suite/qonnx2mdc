@@ -310,67 +310,23 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
 
             elif node.op_type == "Gemm" or node.op_type == "Conv":
 
-                
+                # input: an activation Quant right before the layer, else the previous layer
                 predecessors = onnx_model.find_direct_predecessors(node)
-
-                quant = False
-                initializer = None
-
-                for inp in node.input:
-                    if "Quant" in inp:
-                        quant = True
-                        initializer = inp
-                        
-                
-
-                if predecessors:
-                    predecessor = predecessors[0]
-
-                    print("Predecessor DEBUG:", predecessor.name)
-
-                
-                    if predecessor.op_type == "Quant":
-                        tensor_name = predecessor.input[3]
-                        scale = predecessor.input[1]
-                        node_out = predecessor.output[0]
-                        node_out_type = model.get_tensor_datatype(node_out)
-                        
-                        bit_width = node_out_type.bitwidth()
-                        int_width = bit_width - node_out_type.frac_bits()
-
-                        input_size = [bit_width, int_width]
-
-                    elif quant:
-                        node_out = initializer
-                        node_out_type = model.get_tensor_datatype(node_out)
-                        
-                        bit_width = node_out_type.bitwidth()
-                        int_width = bit_width - node_out_type.frac_bits()
-
-                        input_size = prev_layer_size
-                    else:
-                        bit_width = onnx_model.get_tensor_datatype(node.input[1])
-                        bit_width = parse_value(bit_width)
-                        input_size = prev_layer_size
-                        int_width = int(bit_width / 2)
-                        
-                elif predecessor == init.net_input and quant:
-                    node_out = initializer
-                    node_out_type = model.get_tensor_datatype(node_out)
-                    
-                    bit_width = node_out_type.bitwidth()
-                    int_width = bit_width - node_out_type.frac_bits()
-
-                    input_size = input_precision
-                elif predecessor == init.net_input:
-                    predecessor = init.net_input
-                    input_size = input_precision
-                    bit_width = default_precision[0]
-                    int_width = default_precision[1]
+                if predecessors and predecessors[0].op_type == "Quant":
+                    in_type = model.get_tensor_datatype(predecessors[0].output[0])
+                    input_size = [in_type.bitwidth(), in_type.bitwidth() - in_type.frac_bits()]
                 else:
-                    raise ValueError(f"Predecessor {predecessor} not found for node {node.name}")
-                    
-                    
+                    input_size = prev_layer_size
+
+                # coefficients: one type holds the weights and the bias (types from FoldQuantWeights)
+                # (a float bias is cast to the weight type)
+                coeff_types = [t for t in (model.get_tensor_datatype(i) for i in node.input[1:3]) if t.is_fixed_point()]
+                if model.get_tensor_datatype(node.input[1]).is_fixed_point():
+                    int_width = max(t.bitwidth() - t.frac_bits() for t in coeff_types)
+                    bit_width = int_width + max(t.frac_bits() for t in coeff_types)
+                else:
+                    bit_width, int_width = default_precision
+
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,
                 "DATATYPE": "ap_fixed",

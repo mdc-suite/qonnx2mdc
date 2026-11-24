@@ -39,10 +39,13 @@ def test_fixed_point_type_covers_quant_range():
 
 
 def build_model(path):
-    """Conv_0 with Quant weights (float scale) -> Relu_0 -> unsigned Quant (ReLU6-like) -> MaxPool_0."""
+    """Conv_0 with Quant weights (float scale) -> Relu_0 -> unsigned Quant (ReLU6-like)
+    -> Conv_1 with Quant weights (scale 2^-6) -> MaxPool_0."""
     rng = np.random.default_rng(0)
     inits = [numpy_helper.from_array(np.asarray(v, dtype=np.float32), n) for n, v in
              (("w", rng.uniform(-0.3, 0.3, (4, 3, 3, 3))), ("b", np.zeros(4)),
+              ("w1", rng.uniform(-1, 1, (4, 4, 3, 3))), ("w1scale", 2.0 ** -6),
+              ("b1", rng.uniform(-8, 8, 4)), ("b1scale", 2.0 ** -3),
               ("wscale", WEIGHT_SCALE), ("ascale", RELU6_SCALE), ("zero", 0.0), ("bits8", 8.0))]
     nodes = [
         helper.make_node("Quant", ["w", "wscale", "zero", "bits8"], ["Quant_0_out0"], name="Quant_0",
@@ -52,14 +55,22 @@ def build_model(path):
         helper.make_node("Relu", ["y"], ["r"], name="Relu_0"),
         helper.make_node("Quant", ["r", "ascale", "zero", "bits8"], ["rq"], name="Quant_1",
                          domain="qonnx.custom_op.general", signed=0, narrow=0, rounding_mode="ROUND"),
-        helper.make_node("MaxPool", ["rq"], ["o"], kernel_shape=[2, 2], strides=[2, 2], name="MaxPool_0"),
+        helper.make_node("Quant", ["w1", "w1scale", "zero", "bits8"], ["Quant_2_out0"], name="Quant_2",
+                         domain="qonnx.custom_op.general", signed=1, narrow=0, rounding_mode="ROUND"),
+        helper.make_node("Quant", ["b1", "b1scale", "zero", "bits8"], ["Quant_3_out0"], name="Quant_3",
+                         domain="qonnx.custom_op.general", signed=1, narrow=0, rounding_mode="ROUND"),
+        helper.make_node("Conv", ["rq", "Quant_2_out0", "Quant_3_out0"], ["y1"], kernel_shape=[3, 3], pads=[1, 1, 1, 1],
+                         strides=[1, 1], group=1, dilations=[1, 1], name="Conv_1"),
+        helper.make_node("MaxPool", ["y1"], ["o"], kernel_shape=[2, 2], strides=[2, 2], name="MaxPool_0"),
     ]
     graph = helper.make_graph(nodes, "scale_to_fixed",
                               [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 6, 6])],
                               [helper.make_tensor_value_info("o", TensorProto.FLOAT, [1, 4, 3, 3])], inits,
-                              value_info=[helper.make_tensor_value_info("Quant_0_out0", TensorProto.FLOAT, [4, 3, 3, 3])] +
+                              value_info=[helper.make_tensor_value_info("Quant_0_out0", TensorProto.FLOAT, [4, 3, 3, 3]),
+                                          helper.make_tensor_value_info("Quant_2_out0", TensorProto.FLOAT, [4, 4, 3, 3]),
+                                          helper.make_tensor_value_info("Quant_3_out0", TensorProto.FLOAT, [4])] +
                                          [helper.make_tensor_value_info(t, TensorProto.FLOAT, [1, 4, 6, 6])
-                                          for t in ("y", "r", "rq")])
+                                          for t in ("y", "r", "rq", "y1")])
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13),
                                                     helper.make_opsetid("qonnx.custom_op.general", 1)])
     onnx.save(model, path)
@@ -89,6 +100,11 @@ def test_weights_and_activations_keep_brevitas_values():
             sizes = json.load(f)
         assert sizes["Relu_0"]["OUTPUT"] == [9, 4], sizes["Relu_0"]
         assert sizes["Conv_0"]["COEFF"] == [8, 0], sizes["Conv_0"]
+
+        # a Conv after an activation Quant: INPUT is that activation, COEFF holds its own
+        # weights <8,2> and bias <8,5> together: 5 integer bits, 6 fractional bits
+        assert sizes["Conv_1"]["INPUT"] == [9, 4], sizes["Conv_1"]
+        assert sizes["Conv_1"]["COEFF"] == [11, 5], sizes["Conv_1"]
 
 
 if __name__ == "__main__":
