@@ -187,13 +187,13 @@ class TestBenchCppWriter():
             stream<WEIGHT_ITEM_{}> weight_{}_stream ("weight_{}_stream");
             stream<KERN_ITEM_{}> bias_{}_stream ("bias_{}_stream");
             stream<ACT_{}> line_buffer_{}_stream ("line_buffer_{}_stream");
-            stream<ACT_mac> pe_{}_stream ("pe_{}_stream");
+            stream<ACT_{}> pe_{}_stream ("pe_{}_stream");
 """
 
                 # input
                 id = writer_node.name
 
-                template_conv = template_conv.format(type_stream, id, id, type_stream, id, id, type_prev, id, id, id, id)
+                template_conv = template_conv.format(type_stream, id, id, type_stream, id, id, type_prev, id, id, type_stream, id, id)
                 instances += template_conv
                 #instances += template.format(id, id)
             # for other layers it is only needed the input

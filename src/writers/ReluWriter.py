@@ -267,11 +267,12 @@ end"""
 	#include <hls_stream.h>
 	#include "my_types_AAA.h"
 	using namespace hls;
-	void AAA(stream<ACT_mac> &input_0, stream <ACT_BBB> &output_0);
+	void AAA(stream<PREV> &input_0, stream <ACT_BBB> &output_0);
 #endif
 """
 
         content_file = content_file.replace("AAA", self.name)
+        content_file = content_file.replace("PREV", "ACT_in" if self.is_Input_prev() else "ACT_" + type_tag(self.prev_layers[0].name))
         # fill the template
         number = ''.join(filter(str.isdigit, self.name))
         content_file = content_file.replace("CCC", number)
@@ -296,10 +297,10 @@ end"""
 #include "AAA.h"
 using namespace hls;
 
-void AAA(stream< ACT_mac > &input_0, stream< ACT_BBB > &output_0) {
+void AAA(stream< PREV > &input_0, stream< ACT_BBB > &output_0) {
 #pragma HLS INTERFACE ap_ctrl_none port=return
 	ITER i, j, k;
-	ACT_mac in_mac;
+	PREV in_mac;
 	ACT_BBB	out_act;
 	for(i=0; i<out_s_h_BBB; i++){
 		for(j=0; j<out_s_w_BBB; j++){
@@ -315,6 +316,7 @@ void AAA(stream< ACT_mac > &input_0, stream< ACT_BBB > &output_0) {
 
 
         content_file = content_file.replace("AAA", self.name)
+        content_file = content_file.replace("PREV", "ACT_in" if self.is_Input_prev() else "ACT_" + type_tag(self.prev_layers[0].name))
         # fill the template
         number = ''.join(filter(str.isdigit, self.name))
         content_file = content_file.replace("CCC", number)

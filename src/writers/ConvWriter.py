@@ -430,7 +430,7 @@ end"""
     #include "my_types_AAA.h"
     #include "layer_sizes_AAA.h"
     using namespace hls;
-    void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r);
+    void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r);
 #endif
 """
 
@@ -473,7 +473,7 @@ void mac_AAA(ACT_mac* out_val, ACT_CCC* current, COEFF_BBB* kern);
 void rotate_AAA(ACT_mac* out_val, ITER step);
 
  
-void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r){
+void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r){
 	#pragma HLS INTERFACE ap_ctrl_none port=return
     #pragma HLS DATA_PACK variable=weight_AAA_r
     #pragma HLS DATA_PACK variable=bias_AAA_r
@@ -526,7 +526,7 @@ void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <WEIGHT
 			
 			// write from the front and shift: no runtime index into out_val
 			Loop_wr:for(wr_idx=0; wr_idx < out_s_d_BBB; wr_idx++){
-				output_0.write(out_val[0]);
+				output_0.write((ACT_BBB)out_val[0]);
 				rotate_AAA(out_val, 1);
 			}
 		}
@@ -538,7 +538,8 @@ void mac_AAA(ACT_mac* out_val, ACT_CCC* current, COEFF_BBB* kern){
 	#pragma HLS INLINE
 	Inner_loop:for(ITER k=0; k < out_s_d_group_c_BBB; k++){
 			#pragma HLS UNROLL
-			out_val[k] += (ACT_mac)*current * (ACT_mac)kern[k];
+			// native widths: an 8x8 bit product, not a 32x32 one
+			out_val[k] += *current * kern[k];
 	}
 }
 
@@ -1033,6 +1034,9 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
         template_types = template_types.replace("XXX", tmp)
         mac_value_tot,mac_value_int = self.get_MAC_size()
         tmp = template_ap_fixed.replace("BBB", str(mac_value_tot)).replace("CCC", str(mac_value_int))
+        if [ap_fixed_OUT_tot, ap_fixed_OUT_int] != [mac_value_tot, mac_value_int]:
+            # exact accumulator: it never rounds or overflows, so no rounding or saturation logic
+            tmp = "ap_fixed< {}, {}> ".format(ap_fixed_OUT_tot, ap_fixed_OUT_int)
         content_file = content_file.replace("ZZZ",tmp)
 
         

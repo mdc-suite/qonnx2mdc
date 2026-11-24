@@ -6,6 +6,7 @@ import tensorflow as tf
 tf.keras.backend.clear_session()
 print("TensorFlow version:", tf.__version__) # add debug mode
 import json
+import numpy as np
 import onnx
 import os
 import os
@@ -329,12 +330,25 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 else:
                     bit_width, int_width = default_precision
 
+                # Conv output = its accumulator: the exact width of the sum, so nothing is
+                # rounded or lost (float weights keep the default MAC size)
+                output_size = mac_size
+                weights = model.get_initializer(node.input[1])
+                if node.op_type == "Conv" and model.get_tensor_datatype(node.input[1]).is_fixed_point() and weights is not None:
+                    bias = model.get_initializer(node.input[2]) if len(node.input) > 2 else None
+                    largest = 2.0 ** (input_size[1] - 1) * np.abs(weights).reshape(len(weights), -1).sum(1)
+                    if bias is not None:
+                        largest = largest + np.abs(bias)
+                    acc_int = int(np.floor(np.log2(largest.max()))) + 2 if largest.max() > 0 else 1
+                    acc_frac = (input_size[0] - input_size[1]) + (bit_width - int_width)
+                    output_size = [acc_int + acc_frac, acc_int]
+
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,
                 "DATATYPE": "ap_fixed",
                 "INPUT": input_size,
                 "COEFF": [bit_width, int_width],
-                "OUTPUT": mac_size     
+                "OUTPUT": output_size     
                 }
 
                 

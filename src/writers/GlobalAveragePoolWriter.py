@@ -306,6 +306,8 @@ void AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0) {
 	ACT_BBB out_val;
 	
 	ACT_mac sum[out_s_d_BBB];  // Ensure initialization happens only once
+	// 23 fractional bits: the error of the rounded 1/(H*W) stays far below one output step
+	const ap_ufixed<24, 1, AP_RND> recip = 1.0 / (in_s_h_BBB * in_s_w_BBB);
 
     #pragma HLS ARRAY_PARTITION dim=1 type=complete variable=sum
 
@@ -330,7 +332,8 @@ void AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0) {
 		//Now it can write a submatrix
 Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
 #pragma HLS PIPELINE II=1
-						out_val = (ACT_BBB)(sum[pout]/(in_s_h_BBB * in_s_w_BBB));
+						// multiply by the constant 1/(H*W) instead of dividing (no divider)
+						out_val = (ACT_BBB)(sum[pout] * recip);
 						output_0.write(out_val);
 					}
     }
@@ -547,8 +550,11 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
         tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot)).replace("CCC", str(ap_fixed_OUT_int))
         content_file = content_file.replace("XXX",tmp)
         template_types = template_types.replace("XXX",tmp)
-        mac_value_tot,mac_value_int = self.get_MAC_size()
-        tmp = template_ap_fixed.replace("BBB", str(mac_value_tot)).replace("CCC", str(mac_value_int))
+        # exact sum of H*W inputs: ceil(log2(H*W)) more integer bits than the input, same fraction
+        n_sum = int(self.isizes[2] * self.isizes[3])
+        sum_int = int(ap_fixed_OUT_int_P) + (n_sum - 1).bit_length()
+        sum_tot = sum_int + int(ap_fixed_OUT_tot_P) - int(ap_fixed_OUT_int_P)
+        tmp = "ap_fixed< {}, {}> ".format(sum_tot, sum_int)
         content_file = content_file.replace("ZZZ",tmp)
 
         
