@@ -15,6 +15,7 @@ from transformations.foldaddintoconv import FoldAddIntoConv
 from transformations.inttofixed_quant import IntToFixedQuant
 from qonnx.transformation.infer_shapes import InferShapes
 from transformations.set_4d_shape import Set4D
+from transformations.fold_input_quant import FoldInputQuant
 
 import onnx
 
@@ -40,6 +41,7 @@ class Converter_qonnx(Transformation):
         
         model = model.transform(FoldQuantWeights())
         model = model.transform(IntToFixedQuant())
+        model = model.transform(FoldInputQuant())
         model = model.transform(MatMul_to_Gemm())
         model = model.transform(RemoveIdentityOperations())
         model = model.transform(RemoveFlatten())

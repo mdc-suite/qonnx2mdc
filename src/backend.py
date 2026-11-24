@@ -140,9 +140,9 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
 #include "my_sizes.h" 
 
     typedef ap_fixed< 32, 16, AP_RND, AP_SAT>  ACT_mac;
-    typedef ap_fixed< 32, 16, AP_RND, AP_SAT>  ACT_in;
+    typedef ap_fixed< {}, {}, AP_RND, AP_SAT>  ACT_in;
 
-                """
+                """.format(*json_file[str(init.net_input)]["INPUT"])
                 size_tmp = """
 #ifndef MY_SIZES_H
 #define MY_SIZES_H
@@ -241,10 +241,17 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
             return fallback
         
 
+        # network input: fixed-point type of a folded input Quant, else the default
+        input_type = model.get_tensor_datatype(input_name)
+        if input_type != "FLOAT32":
+            input_precision = [input_type.bitwidth(), input_type.bitwidth() - input_type.frac_bits()]
+        else:
+            input_precision = default_precision
+
         output_info[init.net_input]={
                 "OP_TYPE": "Input",
                 "DATATYPE": "ap_fixed",
-                "INPUT": default_precision
+                "INPUT": input_precision
                 }
         output_info[init.net_output]={
                 "OP_TYPE": "Output",
@@ -262,7 +269,7 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
 
                 if not predecessors:
                     predecessor = init.net_input
-                    prev_layer_size = default_precision
+                    prev_layer_size = input_precision
                 else:
                     predecessor = predecessors[0]
                     if predecessor.op_type == "Quant" or predecessor.op_type == "BipolarQuant":
@@ -272,7 +279,7 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                             prev_layer_size = get_tensor_sizes(predecessor, output_info)
                         else:
                             predecessor = init.net_input
-                            prev_layer_size = default_precision
+                            prev_layer_size = input_precision
                     else:
                         # a plain layer feeds this one: take its output size, not the value left from the previous node
                         prev_layer_size = get_tensor_sizes(predecessor, output_info)
@@ -354,10 +361,10 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                     bit_width = node_out_type.bitwidth()
                     int_width = bit_width - node_out_type.frac_bits()
 
-                    input_size = default_precision
+                    input_size = input_precision
                 elif predecessor == init.net_input:
                     predecessor = init.net_input
-                    input_size = default_precision
+                    input_size = input_precision
                     bit_width = default_precision[0]
                     int_width = default_precision[1]
                 else:
