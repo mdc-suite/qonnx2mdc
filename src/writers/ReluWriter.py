@@ -7,7 +7,7 @@
 import os
 import re
 
-from .HLSWriter import  HLSWriter
+from .HLSWriter import HLSWriter, type_tag
 
 
 class ReluWriter(HLSWriter):
@@ -374,7 +374,7 @@ void AAA(stream< ACT_mac > &input_0, stream< ACT_BBB > &output_0) {
             #match = re.match(r'([a-zA-Z])(\d+)', self.prev_layers[0].name)
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            template = template.replace("CCC", f"{first_letters[0].lower()}{last_number}")
+            template = template.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
 
         content_file = content_file.replace("BBB", number)
         template_types = template_types.replace("BBB", number)
@@ -392,9 +392,9 @@ void AAA(stream< ACT_mac > &input_0, stream< ACT_BBB > &output_0) {
         #Extract Previous Layer's Types.
         #ap_fixed_DATA_int, ap_fixed_DATA_tot, selector_DATA, ap_fixed_COEFF_int, ap_fixed_COEFF_tot, selector_COEFF = self.get_my_size(bit_size_directives)
         if self.is_Input_prev():
-            ap_fixed_INP_int_P , ap_fixed_INP_tot_P,ap_fixed_OUT_int_P , ap_fixed_OUT_tot, ap_fixed_COEFF_int_P , ap_fixed_COEFF_tot_P = self.get_my_size(spec_node=str(self.init.net_input))
+            ap_fixed_INP_int_P , ap_fixed_INP_tot_P,ap_fixed_OUT_int_P , ap_fixed_OUT_tot_P, ap_fixed_COEFF_int_P , ap_fixed_COEFF_tot_P = self.get_my_size(spec_node=str(self.init.net_input))
         else:
-            ap_fixed_INP_int_P , ap_fixed_INP_tot_P,ap_fixed_OUT_int_P , ap_fixed_OUT_tot, ap_fixed_COEFF_int_P , ap_fixed_COEFF_tot_P = self.get_my_size(spec_node=self.prev_layers[0].name)
+            ap_fixed_INP_int_P , ap_fixed_INP_tot_P,ap_fixed_OUT_int_P , ap_fixed_OUT_tot_P, ap_fixed_COEFF_int_P , ap_fixed_COEFF_tot_P = self.get_my_size(spec_node=self.prev_layers[0].name)
 
         #ap_fixed_DATA_int_prev, ap_fixed_DATA_tot_prev, selector_DATA_prev, ap_fixed_COEFF_int_prev, ap_fixed_COEFF_tot_prev, selector_COEFF_prev = self.get_my_size(bit_size_directives, prev_layer.operation)
         ap_fixed_INP_int , ap_fixed_INP_tot,ap_fixed_OUT_int , ap_fixed_OUT_tot, ap_fixed_COEFF_int , ap_fixed_COEFF_tot = self.get_my_size()
@@ -419,9 +419,10 @@ void AAA(stream< ACT_mac > &input_0, stream< ACT_BBB > &output_0) {
             else:
                 match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
                 first_letters, last_number = match.groups()
-                template_previous_coeff = template_previous_coeff.replace("CCC", f"{first_letters[0].lower()}{last_number}")
+                template_previous_coeff = template_previous_coeff.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
 
-            tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot_P)).replace("CCC", str(ap_fixed_INP_int_P))
+            # the stream carries what the previous layer writes: its output type
+            tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
             template_previous_coeff = template_previous_coeff.replace("WWW",tmp)
             tmp = template_ap_fixed.replace("BBB", str(ap_fixed_COEFF_tot_P)).replace("CCC", str(ap_fixed_COEFF_int_P))
             template_previous_coeff = template_previous_coeff.replace("JJJ", tmp)
@@ -433,7 +434,7 @@ void AAA(stream< ACT_mac > &input_0, stream< ACT_BBB > &output_0) {
             else:
                 match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
                 first_letters, last_number = match.groups()
-                template_previous = template_previous.replace("CCC", f"{first_letters[0].lower()}{last_number}")
+                template_previous = template_previous.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
 
             tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot_P)).replace("CCC", str(ap_fixed_INP_int_P))
             template_previous = template_previous.replace("WWW",tmp)

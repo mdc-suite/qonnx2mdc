@@ -7,7 +7,7 @@
 import os
 import re
 
-from .HLSWriter import  HLSWriter
+from .HLSWriter import HLSWriter, type_tag
 
 class SigmoidWriter(HLSWriter):
 
@@ -200,7 +200,7 @@ end"""
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("BBB", f"{first_letters[0].lower()}{last_number}")    
+            content_file = content_file.replace("BBB", type_tag(f"{first_letters}_{last_number}"))    
 
         name_file = "{}.h".format(self.name)
 
@@ -372,7 +372,7 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("BBB", f"{first_letters[0].lower()}{last_number}")  
+            content_file = content_file.replace("BBB", type_tag(f"{first_letters}_{last_number}"))  
 
         name_file = "{}.cpp".format(self.name)
 
@@ -417,7 +417,7 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("BBB", f"{first_letters[0].lower()}{last_number}")    
+            content_file = content_file.replace("BBB", type_tag(f"{first_letters}_{last_number}"))    
 
 
         # initialization

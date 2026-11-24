@@ -10,7 +10,7 @@ import numpy as np
 from onnx import helper
 
 
-from .HLSWriter import  HLSWriter
+from .HLSWriter import HLSWriter, type_tag
 
 
 def group_weights_hwc(weights, group):
@@ -446,7 +446,7 @@ end"""
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")                
+            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
             
 
         # create file
@@ -548,7 +548,7 @@ void mac_AAA(ACT_mac* out_val, ITER g, ACT_CCC* current, COEFF_BBB* kern){
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")                
+            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
             
         name_file = "pe_{}.cpp".format(self.name)
 
@@ -581,7 +581,7 @@ void mac_AAA(ACT_mac* out_val, ITER g, ACT_CCC* current, COEFF_BBB* kern){
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")     
+            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))     
         
 
         # create file
@@ -688,7 +688,7 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")   
+            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))   
 
         # create file
         name_file = "line_buffer_{}.cpp".format(self.name)
@@ -1005,7 +1005,8 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
         content_file = template.replace("AAA", self.name)
 
         
-        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot)).replace("CCC", str(ap_fixed_INP_int))
+        # own type: what this layer writes on its output stream
+        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot)).replace("CCC", str(ap_fixed_OUT_int))
         content_file = content_file.replace("XXX",tmp)
         template_types = template_types.replace("XXX", tmp)
         mac_value_tot,mac_value_int = self.get_MAC_size()
@@ -1030,9 +1031,10 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
             else:
                 match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
                 first_letters, last_number = match.groups()
-                template_previous_coeff = template_previous_coeff.replace("CCC", f"{first_letters[0].lower()}{last_number}")
+                template_previous_coeff = template_previous_coeff.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
 
-            tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot_P)).replace("CCC", str(ap_fixed_INP_int_P))
+            # the stream carries what the previous layer writes: its output type
+            tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
             template_previous_coeff = template_previous_coeff.replace("WWW",tmp)
             tmp = template_ap_fixed.replace("BBB", str(ap_fixed_COEFF_tot_P)).replace("CCC", str(ap_fixed_COEFF_int_P))
             template_previous_coeff = template_previous_coeff.replace("JJJ", tmp)
@@ -1044,7 +1046,7 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
             else:
                 match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
                 first_letters, last_number = match.groups()
-                template_previous = template_previous.replace("CCC", f"{first_letters[0].lower()}{last_number}")
+                template_previous = template_previous.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
 
             if self.is_Input_prev() :
                 tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot_P)).replace("CCC", str(ap_fixed_INP_int_P))

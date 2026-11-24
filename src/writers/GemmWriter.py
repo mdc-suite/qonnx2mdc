@@ -7,7 +7,7 @@
 import re
 import os
 
-from .HLSWriter import  HLSWriter
+from .HLSWriter import HLSWriter, type_tag
 
 #no buffers
 class GemmWriter(HLSWriter):
@@ -214,7 +214,7 @@ end"""
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")     
+            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))     
 
         name_file = "{}.h".format(self.name)
 
@@ -331,7 +331,7 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")    
+            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))    
 
         name_file = "{}.cpp".format(self.name)
 
@@ -434,9 +434,10 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
             else:
                 match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
                 first_letters, last_number = match.groups()
-                template_previous_coeff = template_previous_coeff.replace("CCC", f"{first_letters[0].lower()}{last_number}")
+                template_previous_coeff = template_previous_coeff.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
 
-            tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot_P)).replace("CCC", str(ap_fixed_INP_int_P))
+            # the stream carries what the previous layer writes: its output type
+            tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
             template_previous_coeff = template_previous_coeff.replace("WWW",tmp)
             tmp = template_ap_fixed.replace("BBB", str(ap_fixed_COEFF_tot_P)).replace("CCC", str(ap_fixed_COEFF_int_P))
             template_previous_coeff = template_previous_coeff.replace("JJJ", tmp)
@@ -448,7 +449,7 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
             else:
                 match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
                 first_letters, last_number = match.groups()
-                template_previous = template_previous.replace("CCC", f"{first_letters[0].lower()}{last_number}")
+                template_previous = template_previous.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
 
             if self.is_Input_prev() :
                 tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot_P)).replace("CCC", str(ap_fixed_INP_int_P))

@@ -251,7 +251,9 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
         output_info[init.net_input]={
                 "OP_TYPE": "Input",
                 "DATATYPE": "ap_fixed",
-                "INPUT": input_precision
+                "INPUT": input_precision,
+                # what the first layers read from the network input
+                "OUTPUT": input_precision
                 }
         output_info[init.net_output]={
                 "OP_TYPE": "Output",

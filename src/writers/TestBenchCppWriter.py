@@ -6,6 +6,7 @@
 
 import os
 import re
+from .HLSWriter import type_tag
 #--------------------------------------------------------------------------
 # HLS WRITER OBJECT CLASS
 
@@ -174,7 +175,7 @@ class TestBenchCppWriter():
                     match = re.match(r'([a-zA-Z]+)_([0-9]+)', prev[0].name)        
                     first_letters, last_number = match.groups()
                     content_file = "CCC"
-                    content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")                
+                    content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
                     type_prev = content_file
 
                 # fill the template
@@ -205,7 +206,7 @@ class TestBenchCppWriter():
                     match = re.match(r'([a-zA-Z]+)_([0-9]+)', prev[0].name)        
                     first_letters, last_number = match.groups()
                     content_file = "CCC"
-                    content_file = content_file.replace("CCC", f"{first_letters[0].lower()}{last_number}")                
+                    content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
                     type_prev = content_file
 
                 # fill the template

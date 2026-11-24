@@ -7,7 +7,7 @@
 import os
 import re
 
-from .HLSWriter import HLSWriter
+from .HLSWriter import HLSWriter, type_tag
 
 
 # elementwise sum of two streams with the same shape (residual connection)
@@ -35,8 +35,7 @@ class AddWriter(HLSWriter):
                     if not preds:
                         break
                     node = preds[0]
-                first_letters, number = re.match(r'([a-zA-Z]+)_([0-9]+)', node.name).groups()
-                return first_letters[0].lower() + number, node.name
+                return type_tag(node.name), node.name
         # no producer: the network input
         return "in", str(self.init.net_input)
 
