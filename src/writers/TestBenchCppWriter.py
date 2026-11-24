@@ -511,8 +511,8 @@ class TestBenchCppWriter():
                 # fi the node type is not found, then there's something wrong
                 print("[ERROR] This type of operator is not supported: ", writer_node.operation)
 
-            # a Quant after BatchNorm or Add is that layer's output cast, so it takes the Quant output name
-            if writer_node.operation in ("BatchNormalization", "Add"):
+            # a Quant after BatchNorm, Add or GlobalAveragePool is that layer's output cast, so it takes the Quant output name
+            if writer_node.operation in ("BatchNormalization", "Add", "GlobalAveragePool"):
                 successors = writer_node.model.find_direct_successors(writer_node.node)
                 if successors and successors[0].op_type == "Quant":
                     map_of_out_elements["output_0"] = "_" + successors[0].output[0]

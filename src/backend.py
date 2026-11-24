@@ -379,7 +379,7 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 "OP_TYPE": node.op_type,
                 "DATATYPE": "ap_fixed",
                 "INPUT": prev_layer_size,
-                "OUTPUT": prev_layer_size
+                "OUTPUT": quant_after(node, prev_layer_size) if node.op_type == "GlobalAveragePool" else prev_layer_size
                 }
 
             elif node.op_type == "Add":
