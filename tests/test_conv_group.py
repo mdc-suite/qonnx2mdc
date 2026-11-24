@@ -71,13 +71,13 @@ HARNESS = r"""
 #include "my_types.h"
 using namespace hls;
 void line_buffer_Conv_0(stream<ACT_in>&, stream<ACT_in>&);
-void weight_Conv_0(stream<KERN_ITEM_c0>&);
+void weight_Conv_0(stream<WEIGHT_ITEM_c0>&);
 void bias_Conv_0(stream<KERN_ITEM_c0>&);
-void pe_Conv_0(stream<ACT_in>&, stream<ACT_mac>&, stream<KERN_ITEM_c0>&, stream<KERN_ITEM_c0>&);
+void pe_Conv_0(stream<ACT_in>&, stream<ACT_mac>&, stream<WEIGHT_ITEM_c0>&, stream<KERN_ITEM_c0>&);
 void line_buffer_Conv_1(stream<ACT_c0>&, stream<ACT_c0>&);
-void weight_Conv_1(stream<KERN_ITEM_c1>&);
+void weight_Conv_1(stream<WEIGHT_ITEM_c1>&);
 void bias_Conv_1(stream<KERN_ITEM_c1>&);
-void pe_Conv_1(stream<ACT_c0>&, stream<ACT_mac>&, stream<KERN_ITEM_c1>&, stream<KERN_ITEM_c1>&);
+void pe_Conv_1(stream<ACT_c0>&, stream<ACT_mac>&, stream<WEIGHT_ITEM_c1>&, stream<KERN_ITEM_c1>&);
 
 // copy a stream to a file and to a second stream for the next layer
 template<typename A, typename B> void tee(const char* file, stream<A>& in, stream<B>& out) {
@@ -87,13 +87,13 @@ template<typename A, typename B> void tee(const char* file, stream<A>& in, strea
 }
 
 int main(int argc, char** argv) {
-    stream<ACT_in> x, lb0; stream<KERN_ITEM_c0> w0, b0; stream<ACT_mac> c0;
+    stream<ACT_in> x, lb0; stream<WEIGHT_ITEM_c0> w0; stream<KERN_ITEM_c0> b0; stream<ACT_mac> c0;
     FILE* f = fopen(argv[1], "r"); double d;
     while (fscanf(f, "%lf", &d) == 1) x.write((ACT_in)d);
     fclose(f);
     line_buffer_Conv_0(x, lb0); weight_Conv_0(w0); bias_Conv_0(b0);
     pe_Conv_0(lb0, c0, w0, b0);
-    stream<ACT_c0> y, lb1; stream<KERN_ITEM_c1> w1, b1; stream<ACT_mac> c1, z;
+    stream<ACT_c0> y, lb1; stream<WEIGHT_ITEM_c1> w1; stream<KERN_ITEM_c1> b1; stream<ACT_mac> c1, z;
     tee("y.txt", c0, y);
     line_buffer_Conv_1(y, lb1); weight_Conv_1(w1); bias_Conv_1(b1);
     pe_Conv_1(lb1, c1, w1, b1);
@@ -148,6 +148,43 @@ def test_grouped_conv_matches_onnx_runtime():
             assert err < TOLERANCE, f"{name}: max abs error {err:.3g} >= {TOLERANCE}"
 
 
+def read_define(path, name):
+    """Value of `#define name value` in a generated header, as text."""
+    with open(path) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) >= 3 and parts[0] == "#define" and parts[1] == name:
+                return " ".join(parts[2:])
+    raise KeyError(f"{name} not found in {path}")
+
+
+def test_grouped_conv_streams_only_group_weights():
+    """Each weight item carries only the Co/group weights of one group, with no zero padding."""
+    from backend import backend
+    from frontend import frontend
+
+    # layer, ONNX weight shape [Co, Ci/group, kh, kw], group
+    layers = [("Conv_0", "c0", (4, 2, 3, 3), 2), ("Conv_1", "c1", (4, 1, 3, 3), 4)]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        build_model(model_path)
+        backend(os.path.join(tmp, "out"), frontend(model_path))
+        cpp_dir = os.path.join(tmp, "out", "example_output", "Cpp")
+
+        for layer, tag, (co, ci_per_group, kh, kw), group in layers:
+            sizes = os.path.join(cpp_dir, layer, f"layer_sizes_{layer}.h")
+            assert int(read_define(sizes, f"group_c_{tag}")) == group
+            assert int(read_define(sizes, f"in_s_d_group_c_{tag}")) == ci_per_group
+            assert int(read_define(sizes, f"out_s_d_group_c_{tag}")) == co // group
+
+            # the weight table holds Ci * kh * kw items of Co/group values: exactly the ONNX weights
+            weights = read_define(os.path.join(cpp_dir, layer, f"parameters_{layer}.h"), f"WEIGHT_{layer}")
+            n_values = len(weights.replace("{", " ").replace("}", " ").replace(",", " ").split())
+            assert n_values == co * ci_per_group * kh * kw, f"{layer}: {n_values} weight values"
+
+
 if __name__ == "__main__":
     test_grouped_conv_matches_onnx_runtime()
+    test_grouped_conv_streams_only_group_weights()
     print("PASS")

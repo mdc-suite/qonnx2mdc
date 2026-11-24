@@ -183,7 +183,7 @@ class TestBenchCppWriter():
                     
 
                 template_conv = """
-            stream<KERN_ITEM_{}> weight_{}_stream ("weight_{}_stream");
+            stream<WEIGHT_ITEM_{}> weight_{}_stream ("weight_{}_stream");
             stream<KERN_ITEM_{}> bias_{}_stream ("bias_{}_stream");
             stream<ACT_{}> line_buffer_{}_stream ("line_buffer_{}_stream");
             stream<ACT_mac> pe_{}_stream ("pe_{}_stream");

@@ -13,19 +13,20 @@ from onnx import helper
 from .HLSWriter import  HLSWriter
 
 
-def dense_weights_hwc(weights, group):
-    """Reorder ONNX Conv weights [Co, Ci/group, kh, kw] to [Ci, kh, kw, Co].
+def group_weights_hwc(weights, group):
+    """Reorder ONNX Conv weights [Co, Ci/group, kh, kw] to [Ci, kh, kw, Co/group].
 
-    The PE multiplies each input channel by a vector of all Co weights, so a
-    grouped Conv is stored as a dense Conv whose cross-group weights are zero.
+    Input channel ci belongs to group g = ci // (Ci/group) and only feeds the
+    Co/group outputs of that group, so its weight item holds just those weights.
+    With group=1 this is the plain [Ci, kh, kw, Co] order.
     """
     co, ci_per_group, kh, kw = weights.shape
     co_per_group = co // group
-    dense = np.zeros((ci_per_group * group, kh, kw, co))
-    for o in range(co):
-        g = o // co_per_group
-        dense[g * ci_per_group:(g + 1) * ci_per_group, :, :, o] = weights[o]
-    return dense
+    out = np.zeros((ci_per_group * group, kh, kw, co_per_group))
+    for g in range(group):
+        group_weights = weights[g * co_per_group:(g + 1) * co_per_group]    # [Co/group, Ci/group, kh, kw]
+        out[g * ci_per_group:(g + 1) * ci_per_group] = group_weights.transpose(1, 2, 3, 0)
+    return out
 
 #buffers
 class ConvWriter(HLSWriter):
@@ -60,6 +61,8 @@ class ConvWriter(HLSWriter):
         self.dilation = dilations
         self.types_file = types_file
         self.sizes_file = sizes_file
+
+        
         
 
         # recover parameters
@@ -179,6 +182,10 @@ end"""
                 
                 n_bits =  ap_fixed_COEFF_tot * n_filters
 
+                # a weight item carries only the Co/group weights of one group
+                if elem.replace("_" + node_name,"") == "weight":
+                    n_bits //= self.group
+
                 inputs_actor += template_input_wb.format(n_bits, elem)
 
 
@@ -257,6 +264,9 @@ end"""
 
         n_bits = ap_fixed_COEFF_tot * n_filters
 
+        # a weight item carries only the Co/group weights of one group
+        if actor_name.startswith("weight_"):
+            n_bits //= self.group
 
         # contenuto del file
         content_file = template.format(actor_name, n_bits, output_name)
@@ -304,9 +314,7 @@ end"""
         
     # generate layer_size_X.h file
     def generate_layer_sizes_h_HLS(self, path):
-        
-        template = \
-"""
+        template = """
     #define in_s_d_AAA {}
     #define in_s_h_AAA {}
     #define in_s_w_AAA {}
@@ -323,12 +331,16 @@ end"""
     #define stride_w_AAA {}
 
     #define pad_h_AAA {}
-    #define pad_w_AAA {}  
-"""
-        content_file = \
-"""
-#ifndef LAYER_SIZES_AAA_H
-#define LAYER_SIZES_AAA_H
+    #define pad_w_AAA {}
+
+    #define group_c_AAA {}
+    #define in_s_d_group_c_AAA {}
+    #define out_s_d_group_c_AAA {}
+    """
+
+        content_file = """
+    #ifndef LAYER_SIZES_AAA_H
+    #define LAYER_SIZES_AAA_H
 
     #define in_s_d_AAA {}
     #define in_s_h_AAA {}
@@ -346,27 +358,45 @@ end"""
     #define stride_w_AAA {}
 
     #define pad_h_AAA {}
-    #define pad_w_AAA {}      
-#endif     
-"""
-        # fill the template
+    #define pad_w_AAA {}
+
+    #define group_c_AAA {}
+    #define in_s_d_group_c_AAA {}
+    #define out_s_d_group_c_AAA {}
+
+    #endif
+    """
+
+        # Generate layer identifier
         number = ''.join(filter(str.isdigit, self.name))
-        content_file = content_file.replace("AAA", "c"+number)
-        template = template.replace("AAA", "c"+number)
+        content_file = content_file.replace("AAA", "c" + number)
+        template = template.replace("AAA", "c" + number)
 
-        
+        # Input/output dimensions
         in_d, in_h, in_w = self.isizes[1:]
-        print("self.osizes conv", self.osizes)
-        out_d, out_h, out_w, = self.osizes[1:]
+        out_d, out_h, out_w = self.osizes[1:]
 
-        # k is depth of the weights, d is channels of the weights
-        kern_k, kern_d = out_d, in_d
+        # Group dimensions
+        G = self.group
 
+        assert G > 0, "Conv group must be positive"
+        assert in_d % G == 0, "Input channels must be divisible by groups"
+        assert out_d % G == 0, "Output channels must be divisible by groups"
+
+        Cig = in_d // G
+        Cog = out_d // G
+
+        # Weight dimensions (kern_k stays Co: the bias item carries all Co values)
+        kern_k = out_d
+        kern_d = in_d
         kern_h, kern_w = self.kernel
+
+        # Stride and padding
         stride_h, stride_w = self.stride
         pad_h, pad_w = self.padding[0:2]
 
-        content_file = content_file.format(
+        # Arguments shared by both templates
+        layer_args = (
             in_d, in_h, in_w,
             out_d, out_h, out_w,
             kern_k, kern_d, kern_h, kern_w,
@@ -374,13 +404,12 @@ end"""
             pad_h, pad_w
         )
 
-        template = template.format(
-            in_d, in_h, in_w,
-            out_d, out_h, out_w,
-            kern_k, kern_d, kern_h, kern_w,
-            stride_h, stride_w,
-            pad_h, pad_w
+        content_file = content_file.format(
+            *layer_args,
+            G, Cig, Cog
         )
+
+        template = template.format(*layer_args, G, Cig, Cog)
 
         name_file = "layer_sizes_{}.h".format(self.name)
 
@@ -401,7 +430,7 @@ end"""
     #include "my_types_AAA.h"
     #include "layer_sizes_AAA.h"
     using namespace hls;
-    void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <KERN_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r);
+    void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r);
 #endif
 """
 
@@ -440,10 +469,10 @@ end"""
 #include "pe_AAA.h"
 using namespace hls;
 
-void mac_AAA(ACT_mac* out_val, ACT_CCC* current, COEFF_BBB* kern);
+void mac_AAA(ACT_mac* out_val, ITER g, ACT_CCC* current, COEFF_BBB* kern);
 
  
-void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <KERN_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r){
+void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r){
 	#pragma HLS INTERFACE ap_ctrl_none port=return
     #pragma HLS DATA_PACK variable=weight_AAA_r
     #pragma HLS DATA_PACK variable=bias_AAA_r
@@ -452,7 +481,8 @@ void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <KERN_I
 	ITER hout;
 	ITER wout;
 	
-	ITER pkern;
+	ITER g;
+	ITER j;
 	ITER hkern;
 	ITER wkern;
 
@@ -462,7 +492,7 @@ void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <KERN_I
 	ACT_CCC current;
 	KERN_ITEM_BBB current_bias;
 	#pragma HLS ARRAY_PARTITION variable=current_bias.w complete dim=1
-	KERN_ITEM_BBB current_kern;
+	WEIGHT_ITEM_BBB current_kern;
 	#pragma HLS ARRAY_PARTITION variable=current_kern.w complete dim=1
 	ACT_mac out_val[out_s_d_BBB];
     #pragma HLS ARRAY_PARTITION variable=out_val dim=1 complete
@@ -479,11 +509,13 @@ void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <KERN_I
 			
 			Loop_conv:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
 				for(wkern=0; wkern < kern_s_w_BBB; wkern++){
-					Loop_read:for(pkern=0; pkern < kern_s_d_BBB; pkern++){
-						input_0.read(current);
-						weight_AAA_r.read(current_kern);	//current_kern = weight[:][pkern][hkern][wkern];
-						mac_AAA(out_val, &current, current_kern.w);
-
+					// input channel g*in_s_d_group_c + j feeds only the outputs of group g
+					Loop_group:for(g=0; g < group_c_BBB; g++){
+						Loop_read:for(j=0; j < in_s_d_group_c_BBB; j++){
+							input_0.read(current);
+							weight_AAA_r.read(current_kern);	//current_kern = weight[g*Cig + j][hkern][wkern][:]
+							mac_AAA(out_val, g, &current, current_kern.w);
+						}
 					}
 				}
 			}
@@ -495,10 +527,10 @@ void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <KERN_I
 	}
 }
 	
-void mac_AAA(ACT_mac* out_val, ACT_CCC* current, COEFF_BBB* kern){
-	Inner_loop:for(ITER pout=0; pout < out_s_d_BBB; pout++){
+void mac_AAA(ACT_mac* out_val, ITER g, ACT_CCC* current, COEFF_BBB* kern){
+	Inner_loop:for(ITER k=0; k < out_s_d_group_c_BBB; k++){
 			#pragma HLS UNROLL
-			out_val[pout] += (ACT_mac)*current * (ACT_mac)kern[pout];
+			out_val[g*out_s_d_group_c_BBB + k] += (ACT_mac)*current * (ACT_mac)kern[k];
 	}
 }
 
@@ -684,8 +716,8 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
 
         print(enter_id)
         print(self.init.parameters_values[enter_id].shape)
-        # [Co, Ci/group, kh, kw] -> [Ci, kh, kw, Co], the order the weight actor streams
-        weight_values = dense_weights_hwc(self.init.parameters_values[enter_id], self.group)
+        # [Co, Ci/group, kh, kw] -> [Ci, kh, kw, Co/group], the order the weight actor streams
+        weight_values = group_weights_hwc(self.init.parameters_values[enter_id], self.group)
         print("DEBUG - Weights reshaped for layer {}: {}".format(self.name, weight_values.shape))
         weight_values = str(weight_values.tolist())
 
@@ -730,7 +762,7 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
     #include "my_types_AAA.h"
     #include "layer_sizes_AAA.h"
     using namespace hls;
-    void weight_AAA(stream <KERN_ITEM_BBB> &weight_AAA_r);
+    void weight_AAA(stream <WEIGHT_ITEM_BBB> &weight_AAA_r);
 #endif
 """
 
@@ -765,7 +797,7 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
 using namespace hls;
 
  
-void weight_AAA(stream <KERN_ITEM_BBB> &weight_AAA_r){
+void weight_AAA(stream <WEIGHT_ITEM_BBB> &weight_AAA_r){
 #pragma HLS DATA_PACK variable=weight_AAA_r
 #pragma HLS INTERFACE ap_ctrl_none port=return
 	
@@ -777,10 +809,10 @@ void weight_AAA(stream <KERN_ITEM_BBB> &weight_AAA_r){
 	ITER hkern;
 	ITER wkern;
 	
-	KERN_ITEM_BBB current_kern;
+	WEIGHT_ITEM_BBB current_kern;
 	#pragma HLS ARRAY_PARTITION variable=current_kern.w complete dim=1
-	
-	const KERN_ITEM_BBB weight[kern_s_d_BBB][kern_s_h_BBB][kern_s_w_BBB] = WEIGHT_AAA;
+
+	const WEIGHT_ITEM_BBB weight[kern_s_d_BBB][kern_s_h_BBB][kern_s_w_BBB] = WEIGHT_AAA;
 	
 	// Riprende l'ordine dei cicli for dell'attore che fa la convoluzione
 	for(hout=0; hout<out_s_h_BBB; hout++){
@@ -900,6 +932,7 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
     typedef XXX ACT_BBB;
     typedef YYY COEFF_BBB;
     typedef struct kern_item_BBB {COEFF_BBB w[kern_s_k_BBB];} KERN_ITEM_BBB;
+    typedef struct weight_item_BBB {COEFF_BBB w[out_s_d_group_c_BBB];} WEIGHT_ITEM_BBB;
 """
 
 
@@ -914,6 +947,7 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
     typedef XXX ACT_BBB;
     typedef YYY COEFF_BBB;
     typedef struct kern_item_BBB {COEFF_BBB w[kern_s_k_BBB];} KERN_ITEM_BBB;
+    typedef struct weight_item_BBB {COEFF_BBB w[out_s_d_group_c_BBB];} WEIGHT_ITEM_BBB;
 """
         template_previous= \
 """
