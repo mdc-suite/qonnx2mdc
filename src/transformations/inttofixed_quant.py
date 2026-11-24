@@ -7,8 +7,23 @@ import qonnx.core.onnx_exec as oxe
 from onnx import TensorProto, helper
 from qonnx.core.modelwrapper import ModelWrapper as mw
 from qonnx.transformation.base import Transformation
+from qonnx.custom_op.registry import getCustomOp
 from qonnx.core.datatype import FixedPointType
-from math import ceil, log2
+from math import floor, log2
+
+
+def fixed_point_type(scale, bits, signed=True):
+    """ap_fixed type (and its fractional bits) that holds every value of a Quant.
+
+    The step is the power of two at or above the scale, so the whole Quant range
+    fits; a scale that is not a power of two loses at most one bit of resolution.
+    ap_fixed is signed, so an unsigned Quant gets one more bit for the sign.
+    """
+    tot_width = int(bits) + (0 if signed else 1)
+    # small margin: a power-of-two scale stored as float32 must keep its exact exponent
+    fract_width = min(floor(log2(1 / float(np.max(scale))) + 1e-6), tot_width)
+    return FixedPointType(tot_width, tot_width - fract_width), fract_width
+
 
 class IntToFixedQuant(Transformation):
     "Convert the annotation of the Quant layer from Int to Fixed"
@@ -28,13 +43,10 @@ class IntToFixedQuant(Transformation):
                 node_out = n.output[0]
                 # Continue with constant folding the quant node
                 scale = model.get_initializer(n.input[1])
-                fract_width = ceil(log2(1/scale))
                 tot_width = model.get_initializer(n.input[3])
+                signed = n.op_type == "BipolarQuant" or getCustomOp(n).get_nodeattr("signed")
 
-                if fract_width > tot_width:
-                    fract_width = tot_width
-
-                ap_fixed_type = FixedPointType(tot_width, tot_width - fract_width)
+                ap_fixed_type, _ = fixed_point_type(scale, tot_width, signed)
                 model.set_tensor_datatype(node_out, ap_fixed_type)
                 graph_modified = True
 

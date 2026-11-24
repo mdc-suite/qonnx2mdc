@@ -13,6 +13,7 @@ from qonnx.transformation.quant_constant_folding import FoldTransposeIntoQuantIn
 from qonnx.transformation.remove import remove_node_and_rewire
 from qonnx.core.datatype import FixedPointType
 from math import ceil, log2
+from transformations.inttofixed_quant import fixed_point_type
 
 class FoldQuantWeights(Transformation):
     """Merges Quant nodes, which are used as weights into the initializer
@@ -98,22 +99,18 @@ class FoldQuantWeights(Transformation):
                         # For both mul and Add:
                         # Move the scale factor behind the next operator
                         scale = model.get_initializer(n.input[1])
-                        fract_width = ceil(log2(1/scale))
-                        
-                        new_initializer = q_node_output / scale
-                        # Round, to correct for floating point errors
-                        new_initializer = np.round(new_initializer)
-                        #Dequantize so that the scale op is not needed
-                        print(f"DEBUG_frontend_foldweights: fract_width = {fract_width} - scale = {scale} - scale_fw = {2 ** -fract_width}")
-                        #new_initializer = new_initializer * scale
-                        new_initializer = new_initializer * 2 ** -fract_width
                         q_inst = getCustomOp(n)
+                        signed = n.op_type == "BipolarQuant" or q_inst.get_nodeattr("signed")
+                        ap_fixed_type, fract_width = fixed_point_type(
+                            scale, model.get_initializer(n.input[3]), signed)
+
+                        # put the Brevitas value q * scale (q_node_output) on the 2^-fract_width
+                        # grid; reusing the code q with the new step would rescale every weight
+                        step = 2.0 ** -fract_width
+                        codes = np.round(q_node_output / step)
+                        codes = np.clip(codes, ap_fixed_type.min() / step, ap_fixed_type.max() / step)
+                        new_initializer = codes * step
                         if data_type == "ap_fixed":
-                            
-                            tot_width = model.get_initializer(n.input[3])
-                            if fract_width > tot_width:
-                                fract_width = tot_width
-                            ap_fixed_type = FixedPointType(tot_width, tot_width - fract_width)
                             model.set_initializer(node_out, new_initializer)
                             model.set_tensor_datatype(node_out, ap_fixed_type)
                         else:
