@@ -341,6 +341,8 @@ class XDFWriter():
         index_last_node = len(self.node_list) - 1
 
         src = self.node_list[index_last_node].name
+        if self.node_list[index_last_node].operation == "Conv":
+            src = "pe_" + src
         src_port = "output_0"
         dst = ""
         dst_port = writer_node.init.net_output

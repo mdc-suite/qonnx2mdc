@@ -4,7 +4,7 @@ MobileNetV2-style heads end with a Flatten. RemoveFlatten deletes it and gives i
 output name to the Conv, which must keep the 4D shape [1, C, 1, 1]: the Conv writer
 reads (channels, height, width) from it. Brevitas also puts a Quant after the
 average pool: it sets the pool output precision, and the Conv must be connected to
-the pool.
+the pool. The network output comes from the pe actor of the last Conv.
 
 Run: python tests/test_flatten_last.py
 """
@@ -71,6 +71,8 @@ def test_flatten_as_last_node_keeps_4d_conv_output():
         backend(os.path.join(tmp, "out"), model)
         out = os.path.join(tmp, "out", "example_output")
         assert os.path.isfile(os.path.join(out, "Cpp", "Conv_0", "layer_sizes_Conv_0.h"))
+        # the last Conv drives the network output through its pe actor
+        assert [s for (d, _), s in xdf_sources(out).items() if d == ""] == ["pe_Conv_0"], xdf_sources(out)
 
 
 def test_quant_after_global_average_pool():
@@ -87,6 +89,7 @@ def test_quant_after_global_average_pool():
             assert json.load(f)["GlobalAveragePool_0"]["OUTPUT"] == [8, 4]
         sources = xdf_sources(out)
         assert sources[("line_buffer_Conv_0", "input_0")] == "GlobalAveragePool_0", sources
+        assert [s for (d, _), s in sources.items() if d == ""] == ["pe_Conv_0"], sources
 
 
 if __name__ == "__main__":
