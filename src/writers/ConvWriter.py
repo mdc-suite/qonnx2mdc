@@ -733,9 +733,13 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
 
         #enter_id = self.map_of_in_elements["bias"]
         print(self.node.input)
-        enter_id = "_"+self.node.input[2]
+        if len(self.node.input) > 2:
+            bias = self.init.parameters_values["_" + self.node.input[2]]
+        else:
+            # Conv without bias (e.g. followed by BatchNorm): the bias actor streams zeros
+            bias = np.zeros(self.osizes[1])
 
-        bias_values = str(self.init.parameters_values[enter_id].tolist())
+        bias_values = str(bias.tolist())
         bias_values = bias_values.replace("[", "{")
         bias_values = bias_values.replace("]", "}")
 
