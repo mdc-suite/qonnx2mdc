@@ -31,15 +31,17 @@ class FoldAddIntoConv(Transformation):
 
             if node.op_type == "Conv":
                 # Get direct successors
-                successors = wrap.find_direct_successors(node)
+                successors = wrap.find_direct_successors(node) or []
                 for successor in successors:
-                    if successor.op_type == "Add":
+                    # fold only a constant Add (a bias); a residual Add sums two feature maps
+                    other = [i for i in successor.input if i != node.output[0]]
+                    if successor.op_type == "Add" and len(other) == 1 and wrap.get_initializer(other[0]) is not None:
                         to_fold = True
+                        bias = other[0]
+                        break
 
                 if to_fold:
-                    successor = successors[0]
-
-                    new_input = [node.input[0], node.input[1], successor.input[1]]
+                    new_input = [node.input[0], node.input[1], bias]
                     new_output = successor.output[0]
 
                     # Copy attributes from the old Conv node
