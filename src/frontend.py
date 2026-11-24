@@ -11,7 +11,7 @@ from converter import Converter_qonnx
 from checks import check_model
 
 
-def frontend(onnx_path = "None"):
+def frontend(onnx_path = "None", out_dir = None):
 
     tf.keras.backend.clear_session()
     print("TensorFlow version:", tf.__version__)
@@ -45,9 +45,6 @@ def frontend(onnx_path = "None"):
 
     #---------------------------Optimization for QONNX Model----------------------------------------#
 
-    directory = os.path.dirname(model_path)
-    path = directory +'/new_qonnx_model.onnx'
- 
     converter = Converter_qonnx()
 
     new_qonnx_model, _ = converter.apply(qonnx_model)
@@ -56,7 +53,10 @@ def frontend(onnx_path = "None"):
 
     check_model(new_qonnx_model)
 
-    new_qonnx_model.save(path)
+    # keep the cleaned model with the results, never next to the input model
+    if out_dir is not None:
+        os.makedirs(out_dir, exist_ok=True)
+        new_qonnx_model.save(os.path.join(out_dir, "new_qonnx_model.onnx"))
 
     return new_qonnx_model
 

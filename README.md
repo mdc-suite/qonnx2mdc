@@ -17,7 +17,7 @@ QONNX model ──> frontend ──> backend ──> CAL/ + Cpp/ + HLS/ + TCL + 
                 src/converter.py)   src/writers/)
 ```
 
-1. **Frontend** loads the model and runs graph transformations (`src/transformations/`): removes Squeeze, Reshape, Transpose, Identity and Flatten nodes, folds Add into Conv, folds quantized weights, converts integer quantization to fixed point, turns MatMul into Gemm, and forces 4D shapes. The cleaned model is saved as `new_qonnx_model.onnx` next to the input model.
+1. **Frontend** loads the model and runs graph transformations (`src/transformations/`): removes Squeeze, Reshape, Transpose, Identity and Flatten nodes, folds Add into Conv, folds quantized weights, converts integer quantization to fixed point, turns MatMul into Gemm, and forces 4D shapes. The cleaned model is saved as `new_qonnx_model.onnx` in the output folder.
 2. **Backend** infers the fixed-point precision of each layer (`json.json`) and calls one writer per node (`src/writers/`).
 
 ### Supported layers

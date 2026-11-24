@@ -27,7 +27,7 @@ def main():
     
     
     print("------------- Frontend ----------")
-    model = frontend(path1)
+    model = frontend(path1, path2)
 
     print("------------ Backend -----------")
     backend(path2, model)
