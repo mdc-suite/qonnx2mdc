@@ -469,7 +469,8 @@ end"""
 #include "pe_AAA.h"
 using namespace hls;
 
-void mac_AAA(ACT_mac* out_val, ITER g, ACT_CCC* current, COEFF_BBB* kern);
+void mac_AAA(ACT_mac* out_val, ACT_CCC* current, COEFF_BBB* kern);
+void rotate_AAA(ACT_mac* out_val, ITER step);
 
  
 void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r){
@@ -514,23 +515,44 @@ void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0, stream <WEIGHT
 						Loop_read:for(j=0; j < in_s_d_group_c_BBB; j++){
 							input_0.read(current);
 							weight_AAA_r.read(current_kern);	//current_kern = weight[g*Cig + j][hkern][wkern][:]
-							mac_AAA(out_val, g, &current, current_kern.w);
+							mac_AAA(out_val, &current, current_kern.w);
+							// the outputs of the next group move to the front: after all groups,
+							// a full turn puts every channel back in place
+							if (j == in_s_d_group_c_BBB - 1) rotate_AAA(out_val, out_s_d_group_c_BBB);
 						}
 					}
 				}
 			}
 			
+			// write from the front and shift: no runtime index into out_val
 			Loop_wr:for(wr_idx=0; wr_idx < out_s_d_BBB; wr_idx++){
-				output_0.write(out_val[wr_idx]);
+				output_0.write(out_val[0]);
+				rotate_AAA(out_val, 1);
 			}
 		}
 	}
 }
 	
-void mac_AAA(ACT_mac* out_val, ITER g, ACT_CCC* current, COEFF_BBB* kern){
+// the current group's outputs are always at the front of out_val: fixed indices, no mux
+void mac_AAA(ACT_mac* out_val, ACT_CCC* current, COEFF_BBB* kern){
+	#pragma HLS INLINE
 	Inner_loop:for(ITER k=0; k < out_s_d_group_c_BBB; k++){
 			#pragma HLS UNROLL
-			out_val[g*out_s_d_group_c_BBB + k] += (ACT_mac)*current * (ACT_mac)kern[k];
+			out_val[k] += (ACT_mac)*current * (ACT_mac)kern[k];
+	}
+}
+
+// rotate out_val left by step positions: each register takes the value of a fixed neighbour
+void rotate_AAA(ACT_mac* out_val, ITER step){
+	#pragma HLS INLINE
+	ACT_mac head[out_s_d_BBB];
+	Loop_save:for(ITER i=0; i < out_s_d_BBB; i++){
+		#pragma HLS UNROLL
+		head[i] = out_val[i];
+	}
+	Loop_shift:for(ITER i=0; i < out_s_d_BBB; i++){
+		#pragma HLS UNROLL
+		out_val[i] = head[(i + step) % out_s_d_BBB];
 	}
 }
 
