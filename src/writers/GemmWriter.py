@@ -201,11 +201,12 @@ end"""
 	#include <hls_stream.h>
 	#include "my_types_AAA.h"
 	using namespace hls;
-	void AAA (stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0);
+	void AAA (stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0);
 #endif
 """
 
         content_file = content_file.replace("AAA", self.name)
+        content_file = content_file.replace("BBB", "g" + "".join(filter(str.isdigit, self.name)))
         
         
         if self.is_Input_prev():
@@ -284,7 +285,7 @@ end"""
 using namespace hls;
 
 
-void AAA(stream<ACT_CCC> &input_0, stream <ACT_mac> &output_0){
+void AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0){
 #pragma HLS INTERFACE ap_ctrl_none port=return		
 
 const COEFF_BBB weight[in_s_BBB][out_s_BBB]	= WEIGHT_AAA;
@@ -294,7 +295,6 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
 	ITER wkern;
 	
 	ACT_CCC in_val;
-	ACT_mac curr_weight;
 	ACT_mac out_val[out_s_BBB];
 	
 	//Init out_val
@@ -308,14 +308,14 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
 		//NOTA: C tra interi arrotonda per difetto in quanto scarta la parte decimale
 		//In generale si potrebbe pensare di riordinare weights in funzione di come arrivano i dati
 		input_0.read(in_val);
-		for(wkern=0; wkern<out_s_BBB; wkern++){					
-			curr_weight = weight[in][wkern];
-			out_val[wkern] += curr_weight*in_val;
+		for(wkern=0; wkern<out_s_BBB; wkern++){
+			// native widths: the product is exact, the accumulator holds the exact sum
+			out_val[wkern] += weight[in][wkern] * in_val;
 		}
 	}
 	
 	for(wkern=0; wkern<out_s_BBB; wkern++){
-		output_0.write(out_val[wkern]);
+		output_0.write((ACT_BBB)out_val[wkern]);
 	}
 }
 """
@@ -408,11 +408,15 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
         template_types = template_types.replace("AAA", self.name)
         template_types = template_types.replace("BBB", number)
         
-        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot)).replace("CCC", str(ap_fixed_INP_int))
+        # own type: what this layer writes on its output stream
+        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot)).replace("CCC", str(ap_fixed_OUT_int))
         content_file = content_file.replace("XXX",tmp)
         template_types = template_types.replace("XXX",tmp)
         mac_value_tot,mac_value_int = self.get_MAC_size()
         tmp = template_ap_fixed.replace("BBB", str(mac_value_tot)).replace("CCC", str(mac_value_int))
+        if [ap_fixed_OUT_tot, ap_fixed_OUT_int] != [mac_value_tot, mac_value_int]:
+            # exact accumulator: it never rounds or overflows, so no rounding or saturation logic
+            tmp = "ap_fixed< {}, {}> ".format(ap_fixed_OUT_tot, ap_fixed_OUT_int)
         content_file = content_file.replace("ZZZ",tmp)
 
         

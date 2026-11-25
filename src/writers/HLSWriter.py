@@ -8,9 +8,11 @@ import re
 
 
 def type_tag(layer_name):
-    """Suffix of the types of a layer, ACT_<tag>: gap<N> for a GlobalAveragePool, else first letter and number."""
+    """Suffix of the types of a layer, ACT_<tag>: gap<N> for a GlobalAveragePool, cat<N> for a Concat
+    (c<N> is a Conv), else first letter and number."""
     letters, number = re.match(r'([a-zA-Z]+)_([0-9]+)', layer_name).groups()
-    return ("gap" if letters == "GlobalAveragePool" else letters[0].lower()) + number
+    prefix = {"GlobalAveragePool": "gap", "Concat": "cat"}.get(letters, letters[0].lower())
+    return prefix + number
 
 
 class HLSWriter():

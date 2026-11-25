@@ -240,6 +240,23 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 if dtype != "FLOAT32":
                     return [dtype.bitwidth(), dtype.bitwidth() - dtype.frac_bits()]
             return fallback
+
+        def source_types(node):
+            # [bits, integer bits] of what each input of `node` carries (a Quant in between is skipped,
+            # its type is already the output type of the layer before it)
+            types = []
+            for tensor in node.input:
+                producer = onnx_model.find_producer(tensor)
+                if producer is not None and producer.op_type in ("Quant", "BipolarQuant"):
+                    producer = onnx_model.find_producer(producer.input[0])
+                types.append(output_info[producer.name]["OUTPUT"] if producer is not None else input_precision)
+            return types
+
+        def exact_sum(types):
+            # fixed type that holds the sum of values of these types without rounding or overflow
+            frac = max(t - i for t, i in types)
+            integer = max(i for _, i in types) + int(np.ceil(np.log2(len(types))))
+            return [integer + frac, integer]
         
 
         # network input: fixed-point type of a folded input Quant, else the default
@@ -330,13 +347,16 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 else:
                     bit_width, int_width = default_precision
 
-                # Conv output = its accumulator: the exact width of the sum, so nothing is
+                # Conv/Gemm output = its accumulator: the exact width of the sum, so nothing is
                 # rounded or lost (float weights keep the default MAC size)
                 output_size = mac_size
                 weights = model.get_initializer(node.input[1])
-                if node.op_type == "Conv" and model.get_tensor_datatype(node.input[1]).is_fixed_point() and weights is not None:
+                if model.get_tensor_datatype(node.input[1]).is_fixed_point() and weights is not None:
                     bias = model.get_initializer(node.input[2]) if len(node.input) > 2 else None
-                    largest = 2.0 ** (input_size[1] - 1) * np.abs(weights).reshape(len(weights), -1).sum(1)
+                    # one row of weights per output: Conv (Co, Ci, kh, kw), Gemm (in, out) unless transB
+                    trans_b = any(a.name == "transB" and a.i for a in node.attribute)
+                    rows = weights if node.op_type == "Conv" or trans_b else weights.T
+                    largest = 2.0 ** (input_size[1] - 1) * np.abs(rows).reshape(len(rows), -1).sum(1)
                     if bias is not None:
                         largest = largest + np.abs(bias)
                     acc_int = int(np.floor(np.log2(largest.max()))) + 2 if largest.max() > 0 else 1
@@ -362,19 +382,25 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 }
 
             elif node.op_type == "Add":
-                # the sum of two values can need one more integer bit: use the MAC precision
+                # ACC: the exact sum (one more integer bit for two inputs), OUTPUT: what is written
+                acc = exact_sum(source_types(node))
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,
                 "DATATYPE": "ap_fixed",
                 "INPUT": prev_layer_size,
-                "OUTPUT": quant_after(node, mac_size)
+                "ACC": acc,
+                "OUTPUT": quant_after(node, acc)
                 }
             elif node.op_type == "Concat":
+                # one type that holds every input: largest integer and fractional parts
+                types = source_types(node)
+                frac = max(t - i for t, i in types)
+                integer = max(i for _, i in types)
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,
                 "DATATYPE": "ap_fixed",
                 "INPUT": prev_layer_size,
-                "OUTPUT": prev_layer_size
+                "OUTPUT": quant_after(node, [integer + frac, integer])
                 }
             elif node.op_type == "Relu":
                 successors = onnx_model.find_direct_successors(node)

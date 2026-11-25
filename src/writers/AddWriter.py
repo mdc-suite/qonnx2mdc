@@ -20,7 +20,7 @@ class AddWriter(HLSWriter):
         self.sizes_file = sizes_file
 
         # suffix of this layer's types, e.g. ACT_a0 for Add_0
-        self.tag = "a" + ''.join(filter(str.isdigit, self.name))
+        self.tag = type_tag(self.name)
 
         # (type suffix, json key) of the layer feeding each input port, in the
         # same order as self.input_, which is the port order used by the XDF
@@ -145,10 +145,11 @@ void {0}({1}){{
     def generate_my_types_h(self, path):
 
         own_type = self.act_type(self.name)
-        mac_tot, mac_int = self.get_MAC_size()
 
-        typedefs = ["    typedef ap_fixed< {}, {}, AP_RND_CONV, AP_SAT> ACT_mac;".format(mac_tot, mac_int),
-                    "    typedef {} ACT_{};".format(own_type, self.tag)]
+        typedefs = ["    typedef {} ACT_{};".format(own_type, self.tag)]
+        if "ACC" in self.json_file[self.name]:
+            # exact sum type: it never rounds or overflows, so no rounding or saturation logic
+            typedefs.insert(0, "    typedef ap_fixed< {}, {}> ACT_mac;".format(*self.json_file[self.name]["ACC"]))
         for tag, key in dict(self.sources).items():   # one typedef per distinct source
             typedefs.append("    typedef {} ACT_{};".format(self.act_type(key), tag))
         typedefs.append("    typedef int ITER;")

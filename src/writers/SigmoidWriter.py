@@ -194,9 +194,7 @@ end"""
 
 
         if self.is_Input_prev():
-            content_file = content_file.replace("CCC", "in")
-        elif "Conv" in self.prev_layers[0].name or "Gemm" in self.prev_layers[0].name:
-            content_file = content_file.replace("BBB", "mac")
+            content_file = content_file.replace("BBB", "in")
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
@@ -367,8 +365,6 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
 
         if self.is_Input_prev():
             content_file = content_file.replace("BBB", "in")
-        elif "Conv" in self.prev_layers[0].name or "Gemm" in self.prev_layers[0].name:
-            content_file = content_file.replace("BBB", "mac")
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
@@ -412,8 +408,6 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
 
         if self.is_Input_prev():
             content_file = content_file.replace("BBB", "in")
-        elif "Conv" in self.prev_layers[0].name or "Gemm" in self.prev_layers[0].name:
-            content_file = content_file.replace("BBB", "mac")
         else:
             match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
             first_letters, last_number = match.groups()
@@ -439,14 +433,13 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
         # create content file
         content_file = content_file.replace("AAA", self.name)
 
-        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
+        # own type: what this layer writes; input: what the previous layer writes
+        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot)).replace("CCC", str(ap_fixed_OUT_int))
         content_file = content_file.replace("XXX",tmp)
-
-        mac_value_tot,mac_value_int = self.get_MAC_size()
-        tmp = template_ap_fixed.replace("BBB", str(mac_value_tot)).replace("CCC", str(mac_value_int))
-        content_file = content_file.replace("WWW",tmp)
-
         template_types = template_types.replace("XXX",tmp)
+
+        tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
+        content_file = content_file.replace("WWW",tmp)
 
         # name of the file
         name_file = "my_types_" + self.name + ".h"
