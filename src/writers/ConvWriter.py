@@ -29,6 +29,10 @@ def group_weights_hwc(weights, group):
     return out
 
 #buffers
+# weights this narrow or narrower are multiplied in LUTs (BIND_OP impl=fabric), not in DSPs
+FABRIC_MAX_WEIGHT_BITS = 4
+
+
 class ConvWriter(HLSWriter):
 
     def __init__(self, node, model, init, json_file, types_file, sizes_file):
@@ -539,7 +543,8 @@ void mac_AAA(ACT_mac* out_val, ACT_CCC* current, COEFF_BBB* kern){
 	Inner_loop:for(ITER k=0; k < out_s_d_group_c_BBB; k++){
 			#pragma HLS UNROLL
 			// native widths: an 8x8 bit product, not a 32x32 one
-			out_val[k] += *current * kern[k];
+			ACT_mac prod = *current * kern[k];
+FABRIC			out_val[k] += prod;
 	}
 }
 
@@ -561,6 +566,12 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
 
         # fill the template
         content_file = content_file.replace("AAA", self.name)
+
+        # a product with a narrow weight costs a few LUTs: keep the DSPs for wide ones
+        # shortcut: fixed threshold on the weight width, make it a backend option if a model needs another
+        _, _, _, _, _, coeff_tot = self.get_my_size()
+        fabric = "\t\t\t#pragma HLS BIND_OP variable=prod op=mul impl=fabric\r\n" if int(coeff_tot) <= FABRIC_MAX_WEIGHT_BITS else ""
+        content_file = content_file.replace("FABRIC", fabric)
         # fill the template
         number = ''.join(filter(str.isdigit, self.name))
 
