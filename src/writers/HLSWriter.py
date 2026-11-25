@@ -258,6 +258,11 @@ class HLSWriter():
     def get_MAC_size(self):
         return 32,16
 
+    def prev_out_bits(self):
+        """Bit width of the stream this layer reads: the output type of the layer before it."""
+        key = str(self.init.net_input) if self.is_Input_prev() else self.prev_layers[0].name
+        return self.json_file[key]["OUTPUT"][0]
+
 
     def is_Input_prev(self):
         for inp in self.node.input:

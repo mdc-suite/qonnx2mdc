@@ -83,11 +83,10 @@ end"""
 
             
             inputs_actor += template_input.format(ap_fixed_INP_tot, elem)
-        size_MAC, _ = self.get_MAC_size()
         # add the output of the layer
         for elem in output_list:
 
-            outputs_actor += template_output.format(size_MAC, elem)
+            outputs_actor += template_output.format(ap_fixed_OUT_tot, elem)
 
         # template merging and creation of the content file
         content_file = template.format(node_name, inputs_actor, outputs_actor)

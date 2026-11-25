@@ -198,10 +198,9 @@ end"""
 
 
         # add the output size with mac parameters
-        size_MAC, _ = self.get_MAC_size()
         for elem in output_list:
 
-            outputs_actor += template_output.format(size_MAC, elem)
+            outputs_actor += template_output.format(ap_fixed_OUT_tot, elem)
 
 
         # template merging and creation of the content file

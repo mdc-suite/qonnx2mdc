@@ -139,8 +139,7 @@ end"""
         # add all the inputs of the layer
         for elem in input_list:
                     
-            size_MAC, _ = self.get_MAC_size()
-            inputs_actor += template_input.format(size_MAC, elem)
+            inputs_actor += template_input.format(self.prev_out_bits(), elem)
 
         # add the output size from the input one
         for elem in output_list:
