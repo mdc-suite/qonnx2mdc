@@ -43,7 +43,7 @@ class AddWriter(HLSWriter):
         """ap_fixed type of the data a layer writes on its output stream."""
         data = self.json_file[json_key]
         tot, integer = data.get("OUTPUT") or data.get("INPUT")
-        return "ap_fixed< {}, {}, AP_RND, AP_SAT>".format(tot, integer)
+        return "ap_fixed< {}, {}, AP_RND_CONV, AP_SAT>".format(tot, integer)
 
 # -----------------------------------------------------
 # METHODS FOR GENERATING CAL FILES
@@ -147,7 +147,7 @@ void {0}({1}){{
         own_type = self.act_type(self.name)
         mac_tot, mac_int = self.get_MAC_size()
 
-        typedefs = ["    typedef ap_fixed< {}, {}, AP_RND, AP_SAT> ACT_mac;".format(mac_tot, mac_int),
+        typedefs = ["    typedef ap_fixed< {}, {}, AP_RND_CONV, AP_SAT> ACT_mac;".format(mac_tot, mac_int),
                     "    typedef {} ACT_{};".format(own_type, self.tag)]
         for tag, key in dict(self.sources).items():   # one typedef per distinct source
             typedefs.append("    typedef {} ACT_{};".format(self.act_type(key), tag))

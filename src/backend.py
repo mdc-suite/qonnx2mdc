@@ -140,8 +140,8 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
 #include <ap_fixed.h>
 #include "my_sizes.h" 
 
-    typedef ap_fixed< 32, 16, AP_RND, AP_SAT>  ACT_mac;
-    typedef ap_fixed< {}, {}, AP_RND, AP_SAT>  ACT_in;
+    typedef ap_fixed< 32, 16, AP_RND_CONV, AP_SAT>  ACT_mac;
+    typedef ap_fixed< {}, {}, AP_RND_CONV, AP_SAT>  ACT_in;
 
                 """.format(*json_file[str(init.net_input)]["INPUT"])
                 size_tmp = """

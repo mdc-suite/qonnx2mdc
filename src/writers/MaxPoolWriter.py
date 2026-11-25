@@ -556,7 +556,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
 
 
         template_ap_fixed = \
-"""ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+"""ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
 
 
        #Extract Previous Layer's Types.
@@ -793,7 +793,7 @@ template<int ROWS, int COLS, typename T> T& LineBuffer<ROWS, COLS, T>::operator 
     #define MY_TYPES_Input0
         #include <ap_fixed.h>
         
-        typedef ap_fixed< 16, 6, AP_RND, AP_SAT>  ACT_in;
+        typedef ap_fixed< 16, 6, AP_RND_CONV, AP_SAT>  ACT_in;
         typedef short ITER;
     #endif
     """

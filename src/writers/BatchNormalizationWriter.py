@@ -393,7 +393,7 @@ Loop_interno:for (pin = 0; pin < in_s_d_BBB; pin++){
         
 
         template_ap_fixed = \
-"""ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+"""ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
 
         
 

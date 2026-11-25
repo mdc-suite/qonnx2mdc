@@ -388,7 +388,7 @@ void AAA(stream< PREV > &input_0, stream< ACT_BBB > &output_0) {
 
 
         template_ap_fixed = \
-"""ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+"""ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
 
 
         #Extract Previous Layer's Types.

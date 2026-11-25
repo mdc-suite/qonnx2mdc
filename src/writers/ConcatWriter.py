@@ -328,7 +328,7 @@ void AAA(BBB, stream <ACT_mac> &output_0){
         ap_fixed_COEFF_int = ""
 
         template_ap_fixed = \
-"""ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+"""ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
 
 
         ap_fixed_DATA_tot, ap_fixed_DATA_int = self.get_MAC_size()

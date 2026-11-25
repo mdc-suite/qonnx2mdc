@@ -216,7 +216,7 @@ end"""
         name_file = name_file.replace("AAA", self.name)
         
 
-        # Write to the file with ap_fixed<32, 16, AP_RND, AP_SAT>
+        # Write to the file with ap_fixed<32, 16, AP_RND_CONV, AP_SAT>
         with open(os.path.join(path, name_file), "w") as new_file:
             new_file.write(f"#ifndef {self.name}_Table \n")
             new_file.write(f"#define {self.name}_Table \n")
@@ -427,7 +427,7 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
         ap_fixed_COEFF_int = ""
 
         template_ap_fixed = \
-            """ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+            """ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
         
         if self.is_Input_prev():
             ap_fixed_INP_int_P , ap_fixed_INP_tot_P,ap_fixed_OUT_int_P , ap_fixed_OUT_tot_P, ap_fixed_COEFF_int_P , ap_fixed_COEFF_tot_P = self.get_my_size(spec_node=str(self.init.net_input))

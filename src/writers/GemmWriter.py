@@ -390,7 +390,7 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
 
 
         template_ap_fixed = \
-"""ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+"""ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
 
 
         #Extract Previous Layer's Types.
@@ -477,7 +477,7 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
     #define MY_TYPES_Input0
         #include <ap_fixed.h>
         
-        typedef ap_fixed< 16, 6, AP_RND, AP_SAT>  ACT_in;
+        typedef ap_fixed< 16, 6, AP_RND_CONV, AP_SAT>  ACT_in;
         typedef short ITER;
     #endif
     """

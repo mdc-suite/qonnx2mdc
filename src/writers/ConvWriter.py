@@ -1009,7 +1009,7 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
 
 
         template_ap_fixed = \
-"""ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+"""ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
 
 
         #Extract Previous Layer's Types.

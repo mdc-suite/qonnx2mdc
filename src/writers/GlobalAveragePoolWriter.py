@@ -528,7 +528,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
 
 
         template_ap_fixed = \
-"""ap_fixed< BBB, CCC, AP_RND, AP_SAT> """
+"""ap_fixed< BBB, CCC, AP_RND_CONV, AP_SAT> """
 
 
        #Extract Previous Layer's Types.
