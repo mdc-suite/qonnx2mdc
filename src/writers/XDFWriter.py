@@ -321,9 +321,9 @@ class XDFWriter():
                         src_node_name = self.get_node_name_in_writer_list_from_its_output_id(
                             self.node_list, writer_node.map_of_in_elements[input_name])
                         
-                        if("Conv" in src_node_name):
-                            if(("weight" not in src_node_name) and ("weight" not in src_node_name) and ("weight" not in src_node_name)):
-                                src_node_name = "pe_" + src_node_name
+                        # a Conv writes its output from its pe actor
+                        if next(n.operation for n in self.node_list if n.name == src_node_name) == "Conv":
+                            src_node_name = "pe_" + src_node_name
                         src = src_node_name
                         src_port = "output_0"
                         dst = writer_node.name
