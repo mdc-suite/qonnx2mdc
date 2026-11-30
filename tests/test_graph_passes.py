@@ -20,7 +20,9 @@ from qonnx.core.onnx_exec import execute_onnx
 def make_model(nodes, inits, out_shape, in_shape=(1, 2, 4, 4)):
     graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, list(in_shape))],
                               [helper.make_tensor_value_info("o", TensorProto.FLOAT, list(out_shape))],
-                              [numpy_helper.from_array(np.asarray(v, dtype=np.float32), n) for n, v in inits.items()])
+                              [numpy_helper.from_array(np.asarray(v, dtype=np.int64 if np.asarray(v).dtype.kind == "i"
+                                                                         else np.float32), n)
+                               for n, v in inits.items()])
     model = ModelWrapper(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]))
     from qonnx.transformation.infer_shapes import InferShapes
     return model.transform(InferShapes())
@@ -99,7 +101,22 @@ def test_matmul_add_to_gemm():
     assert same_output(model, after, in_shape=(1, 4))
 
 
+def test_reshape_on_second_port():
+    """Reshape_0 (of the network input) feeds input 1 of Add_0; input 0 is Conv_0."""
+    from transformations.remove_reshape import RemoveReshape
+
+    inits = {"w0": np.random.default_rng(5).standard_normal((2, 2, 1, 1)), "shape": np.array([1, 2, 4, 4])}
+    nodes = [conv("Conv_0", "x", "z", "w0"),
+             helper.make_node("Reshape", ["x", "shape"], ["r"], name="Reshape_0"),
+             helper.make_node("Add", ["z", "r"], ["o"], name="Add_0")]
+    model = make_model(nodes, inits, (1, 2, 4, 4))
+    after = make_model(nodes, inits, (1, 2, 4, 4)).transform(RemoveReshape())
+    assert [n.op_type for n in after.graph.node] == ["Conv", "Add"]
+    assert same_output(model, after)
+
+
 if __name__ == "__main__":
+    test_reshape_on_second_port()
     test_fold_two_conv_bias_adds()
     test_matmul_add_to_gemm()
     test_identity_with_two_readers_and_second_port()
