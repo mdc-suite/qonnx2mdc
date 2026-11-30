@@ -399,24 +399,8 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 "OUTPUT": quant_after(node, [integer + frac, integer])
                 }
             elif node.op_type == "Relu":
-                successors = onnx_model.find_direct_successors(node)
-                successor = successors[0]
-
-                if successor.op_type == "Quant":
-                    tensor_name = successor.input[3]
-                    node_out = successor.output[0]
-                    node_out_type = model.get_tensor_datatype(node_out)
-                    if  node_out_type == "FLOAT32":
-                        bit_width = node_out_type.bitwidth()
-                        int_width = bit_width
-                        output_size = [bit_width, int_width//2]
-                    else:
-                        bit_width = node_out_type.bitwidth()
-                        int_width = bit_width - node_out_type.frac_bits()
-                        output_size = [bit_width, int_width]
-                else:
-                    bit_width = default_precision[0]
-                    output_size = [bit_width, int(bit_width/2)]
+                # the Quant after the Relu sets its output type; none (or Relu as last node): the default
+                output_size = quant_after(node, [default_precision[0], default_precision[0] // 2])
 
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,

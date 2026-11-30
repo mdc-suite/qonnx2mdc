@@ -7,6 +7,7 @@ dilations used to be ignored, so the output was computed with the wrong window.
 
 Run: python tests/test_backend_checks.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -67,7 +68,32 @@ def test_conv_window_attributes_are_checked():
                 raise AssertionError(f"Conv with {attrs} was generated")
 
 
+def test_relu_as_last_node():
+    """Conv_0 -> Relu_0 as the network output: writeJson read the node after the Relu and crashed."""
+    from backend import backend
+    from frontend import frontend
+
+    w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
+    nodes = [helper.make_node("Conv", ["x", "w", "b"], ["y"], kernel_shape=[3, 3], pads=[1, 1, 1, 1], name="Conv_0"),
+             helper.make_node("Relu", ["y"], ["o"], name="Relu_0")]
+    graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 6, 6])],
+                              [helper.make_tensor_value_info("o", TensorProto.FLOAT, [1, 4, 6, 6])],
+                              [numpy_helper.from_array(w.astype(np.float32), "w"),
+                               numpy_helper.from_array(np.zeros(4, np.float32), "b")],
+                              value_info=[helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 4, 6, 6])])
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]), model_path)
+        model = frontend(model_path)
+        from backend import writeJson
+        from writers.Initializer import Initializer
+        writeJson(model, os.path.join(tmp, "json.json"), Initializer(model))
+        sizes = json.load(open(os.path.join(tmp, "json.json")))
+        assert sizes["Relu_0"]["OUTPUT"] == [32, 16], sizes["Relu_0"]     # no Quant after it: the default
+
+
 if __name__ == "__main__":
+    test_relu_as_last_node()
     test_unsupported_op_is_refused()
     test_conv_window_attributes_are_checked()
     print("PASS")
