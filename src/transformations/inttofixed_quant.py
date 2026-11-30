@@ -51,6 +51,18 @@ class IntToFixedQuant(Transformation):
         for n in graph.node:
             node_ind += 1
             if n.op_type == "Quant" or n.op_type == "BipolarQuant":
+                if n.op_type == "Quant":
+                    # weight Quants are already folded by value, so these quantize activations
+                    # in hardware, where the types round half to even and saturate at the full range
+                    q = getCustomOp(n)
+                    if q.get_nodeattr("rounding_mode").upper() != "ROUND":
+                        raise NotImplementedError(
+                            f"{n.name}: rounding_mode {q.get_nodeattr('rounding_mode')} is not supported, "
+                            "the hardware rounds half to even (ROUND)")
+                    if q.get_nodeattr("narrow"):
+                        raise NotImplementedError(
+                            f"{n.name}: narrow range is not supported on activations, "
+                            "the hardware saturates at the full range")
                 ap_fixed_type, _ = quant_type(model, n)
                 model.set_tensor_datatype(n.output[0], ap_fixed_type)
                 graph_modified = True
