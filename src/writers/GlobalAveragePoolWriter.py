@@ -37,16 +37,6 @@ class GlobalAveragePoolWriter(HLSWriter):
 
         self.write_id_file_CAL( input_list, output_list, path)
 
-        '''
-        # buffer CAL file creation
-        actor_name = "line_buffer_" + self.name
-        actor_name = actor_name.replace("GlobalAvgPool","gap")
-
-        input_buffer = "input_0"
-        output_buffer = "output_0"
-
-        self.write_line_buffer_file_CAL(actor_name, input_buffer, output_buffer, path, )
-        '''
     # write a CAL file related to the layer
     def write_id_file_CAL(self, input_list, output_list, path):
 
@@ -106,38 +96,6 @@ end"""
             new_file.write(content_file)
 
     # write a CAL file for the line buffer of the layer
-    def write_line_buffer_file_CAL(self, buff_name, input_name, output_name, path):
-
-        ap_fixed_INP_int , ap_fixed_INP_tot,ap_fixed_OUT_int , ap_fixed_OUT_tot, ap_fixed_COEFF_int , ap_fixed_COEFF_tot = self.get_my_size()
-
-
-        
-
-        template = \
-"""package actors;
-
-actor {}()
-
-    int(size={}) {}
-
-    ==>
-
-    int(size={}) {} :
-end"""
-
-        # contenuto del file
-        content_file = template.format(buff_name ,
-                                    ap_fixed_INP_tot, input_name,
-                                    ap_fixed_INP_tot, output_name)
-        name_file = buff_name + ".cal"
-
-        with open(os.path.join(path, name_file), "w") as new_file:
-            new_file.write(content_file)
-
-#-----------------------------------------------------
-# METHODS FOR GENERATING HLS FILES
-
-    # generate HLS files
     def write_HLS(self, path):
 
         self.generate_layer_sizes_h_HLS(path)
@@ -146,9 +104,7 @@ end"""
 
         self.generate_globalavgpool_ccp_HLS(path)
 
-        #self.generate_line_buffer_h_HLS(path)
 
-        #self.generate_line_buffer_ccp_HLS(path)
 
         self.generate_my_types_h(path)
 
@@ -342,120 +298,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
 
             new_file.write(content_file)
 
-    #generate line_buffer_X.h file
-    def generate_line_buffer_h_HLS(self,path):
-
-        content_file = \
-"""
-#ifndef LINE_BUFFER_AAA_H
-#define LINE_BUFFER_AAA_H
-	#include "my_types_AAA.h"
-	#include <hls_stream.h>
-	using namespace hls;
-	
-	void line_buffer_AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0);
-#endif
-"""
-        
-        content_file = content_file.replace("AAA",self.name)
-        content_file = content_file.replace("line_buffer_GlobalAvgPool","line_buffer_gap")
-        if self.is_Input_prev():
-            content_file = content_file.replace("CCC", "in")
-        else:
-            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name)) 
-
-
-        number = ''.join(filter(str.isdigit, self.name))
-        content_file = content_file.replace("BBB", "gap"+number)
-
-        name_file = "line_buffer_{}.h".format(self.name)
-        name_file = name_file.replace("GlobalAvgPool","gap")
-
-        with open(os.path.join(path, name_file), "w") as new_file:
-
-            new_file.write(content_file)
-
-        pass
-
-    #generate line_buffer_X.ccp file
-    def generate_line_buffer_ccp_HLS(self, path):
-
-        content_file = \
-"""
-#include <hls_stream.h>
-//#include <hls_video.h>
-#include "my_hls_video.h"
-#include <ap_fixed.h>
-
-#include "layer_sizes_AAA.h"	
-#include "my_types_AAA.h"
-#include "line_buffer_AAA.h"
-using namespace hls;
-
-void line_buffer_AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0) {
-#pragma HLS INTERFACE ap_ctrl_none port=return
-	ITER pout;
-	ITER hout;
-	ITER wout;
-	
-	ITER pin;	
-	ITER hin;
-	ITER win;
-	
-	ITER hkern;
-	ITER wkern;
-
-	ACT_CCC in_val;
-	ACT_BBB out_val;
-	
-	
-    for (pin = 0; pin < in_s_d_BBB; pin++) {
-	#pragma HLS PIPELINE rewind
-						sum[pin] = 0;
-						}
-
-	for(hout = 0; hout < out_s_h_BBB; hout++) {
-		for(wout = 0; wout < out_s_w_BBB; wout++) {
-			for (pin = 0; pin < in_s_d_BBB; pin++) {
-            #pragma HLS PIPELINE rewind
-					input_0.read(in_val);
-
-					sum[pin] = sum[pin] + in_val;
-					}
-				}
-			}
-	
-			
-
-		//Now it can write a submatrix
-Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
-
-						out_val = sum[pout]/out_s_d_BBB;
-						count = count + 1;
-						output_0.write(out_val);
-					}
-    }
-"""
-
-        content_file = content_file.replace("AAA",self.name)
-        number = ''.join(filter(str.isdigit, self.name))
-        content_file = content_file.replace("BBB", "gap"+number)
-        content_file = content_file.replace("line_buffer_GlobalAvgPool","line_buffer_gap")
-        if self.is_Input_prev():
-            content_file = content_file.replace("CCC", "in")
-        else:
-            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name)) 
-
-
-        name_file = "line_buffer_{}.cpp".format(self.name)
-        name_file = name_file.replace("GlobalAvgPool","gap")
-
-        with open(os.path.join(path, name_file), "w") as new_file:
-
-            new_file.write(content_file)
-        pass
-
-    # generate a "my tipes" file
+    #generate my_types_X.h file
     def generate_my_types_h(self,  path):
 
         template_types = \

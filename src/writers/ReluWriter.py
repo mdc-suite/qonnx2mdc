@@ -24,68 +24,9 @@ class ReluWriter(HLSWriter):
         self.sizes_file = sizes_file
         # recover hyperparameters
         # save all these hyperparameters
-        #self.relu_alpha = self.relu_params()
-        #self.leaky_relu_alpha = self.leaky_relu_alpha()
 
 # -----------------------------------------------------
 # METHODS FOR GENERATING CAL FILES
-# return alpha parameter from "Relu" node
-    def relu_params (self):
-
-          # default value of alpha set to zero
-          alpha = 0
-
-          # if the ONNX node exist:
-          if self.node is not None:
-
-            # if the node operator is "Relu"
-            if self.node.op_type == "Relu":
-
-                # for every attribute of the node
-                for attribute in self.node.attribute:
-
-                    # if the attribute "alpha" is found
-                    if attribute.name =="alpha":
-
-                        # save it
-                        alpha = attribute.f
-
-            # return the value of alpha
-            return alpha
-
-          # if the node ONNX does not exist
-          else:
-
-            # return None
-            return None
-
-    # return alpha parameter from "LeakyRelu" node
-    def leaky_relu_alpha(self):
-
-          alpha = 0
-
-          # if the node exists
-          if self.node is not None:
-
-            # if the node has a LeakyRelu operator
-            if self.node.op_type =="LeakyRelu":
-
-                # for every attribute of the node
-                for attribute in self.node.attribute:
-
-                    # if the attribute "alpha" is found
-                    if attribute.name == "alpha":
-
-                        # save it
-                        alpha = attribute.f
-
-            # return alpha
-            return alpha
-
-          # if the node does not exist, return None
-          else:
-            return None
-    # write CAL files for the actual lauer
     def write_CAL(self, path):
 
         # list that will contains input and outputs of the layer
