@@ -462,9 +462,7 @@ end"""
         if self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name))                
             
 
         # create file
@@ -594,9 +592,7 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         if self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name))                
             
         name_file = "pe_{}.cpp".format(self.name)
 
@@ -627,9 +623,7 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         if  self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))     
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name))     
         
 
         # create file
@@ -734,9 +728,7 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
         if self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))   
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name))   
 
         # create file
         name_file = "line_buffer_{}.cpp".format(self.name)
@@ -1076,9 +1068,7 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
             if self.is_Input_prev() :
                 template_previous_coeff = template_previous_coeff.replace("CCC", "in")
             else:
-                match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-                first_letters, last_number = match.groups()
-                template_previous_coeff = template_previous_coeff.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
+                template_previous_coeff = template_previous_coeff.replace("CCC", type_tag(self.prev_layers[0].name))
 
             # the stream carries what the previous layer writes: its output type
             tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
@@ -1091,9 +1081,7 @@ void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
             if self.is_Input_prev() :
                 template_previous = template_previous.replace("CCC", "in")
             else:
-                match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-                first_letters, last_number = match.groups()
-                template_previous = template_previous.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
+                template_previous = template_previous.replace("CCC", type_tag(self.prev_layers[0].name))
 
             if self.is_Input_prev() :
                 tmp = template_ap_fixed.replace("BBB", str(ap_fixed_INP_tot_P)).replace("CCC", str(ap_fixed_INP_int_P))

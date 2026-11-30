@@ -249,7 +249,22 @@ def test_xdf_source_by_exact_tensor_name():
         assert "Relu_0" in into_pool and "pe_Conv_0" not in into_pool, sources
 
 
+def test_type_tag():
+    """One rule for the type suffix of every layer (it was copied in 35 places)."""
+    from writers.HLSWriter import type_tag
+
+    assert [type_tag(n) for n in ("Conv_3", "Concat_1", "GlobalAveragePool_0", "Relu_12")] == \
+        ["c3", "cat1", "gap0", "r12"]
+    try:
+        type_tag("conv1")
+    except ValueError as e:
+        assert "conv1" in str(e)
+    else:
+        raise AssertionError("a name without _<number> was accepted")
+
+
 if __name__ == "__main__":
+    test_type_tag()
     test_xdf_source_by_exact_tensor_name()
     test_node_name_is_checked()
     test_chw_of_shapes()

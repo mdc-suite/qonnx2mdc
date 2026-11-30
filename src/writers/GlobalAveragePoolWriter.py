@@ -251,9 +251,7 @@ end"""
         if self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))   
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name))   
 
         name_file = "{}.h".format(self.name)
 
@@ -336,9 +334,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
         if self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}")) 
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name)) 
 
         name_file = "{}.cpp".format(self.name)
 
@@ -366,9 +362,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
         if self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}")) 
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name)) 
 
 
         number = ''.join(filter(str.isdigit, self.name))
@@ -450,9 +444,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
         if self.is_Input_prev():
             content_file = content_file.replace("CCC", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}")) 
+            content_file = content_file.replace("CCC", type_tag(self.prev_layers[0].name)) 
 
 
         name_file = "line_buffer_{}.cpp".format(self.name)
@@ -559,9 +551,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
             if self.is_Input_prev() :
                 template_previous_coeff = template_previous_coeff.replace("CCC", "in")
             else:
-                match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-                first_letters, last_number = match.groups()
-                template_previous_coeff = template_previous_coeff.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
+                template_previous_coeff = template_previous_coeff.replace("CCC", type_tag(self.prev_layers[0].name))
 
             tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
             template_previous_coeff = template_previous_coeff.replace("WWW",tmp)
@@ -573,9 +563,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
             if self.is_Input_prev() :
                 template_previous = template_previous.replace("CCC", "in")
             else:
-                match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-                first_letters, last_number = match.groups()
-                template_previous = template_previous.replace("CCC", type_tag(f"{first_letters}_{last_number}"))
+                template_previous = template_previous.replace("CCC", type_tag(self.prev_layers[0].name))
 
             tmp = template_ap_fixed.replace("BBB", str(ap_fixed_OUT_tot_P)).replace("CCC", str(ap_fixed_OUT_int_P))
             template_previous = template_previous.replace("WWW",tmp)

@@ -172,10 +172,8 @@ class TestBenchCppWriter():
                     type_prev = "in"
                 else:
                     prev = writer_node.prev_layers 
-                    match = re.match(r'([a-zA-Z]+)_([0-9]+)', prev[0].name)        
-                    first_letters, last_number = match.groups()
                     content_file = "CCC"
-                    content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
+                    content_file = content_file.replace("CCC", type_tag(prev[0].name))                
                     type_prev = content_file
 
                 # fill the template
@@ -203,10 +201,8 @@ class TestBenchCppWriter():
                     type_prev = "in"
                 else:
                     prev = writer_node.prev_layers 
-                    match = re.match(r'([a-zA-Z]+)_([0-9]+)', prev[0].name)        
-                    first_letters, last_number = match.groups()
                     content_file = "CCC"
-                    content_file = content_file.replace("CCC", type_tag(f"{first_letters}_{last_number}"))                
+                    content_file = content_file.replace("CCC", type_tag(prev[0].name))                
                     type_prev = content_file
 
                 # fill the template

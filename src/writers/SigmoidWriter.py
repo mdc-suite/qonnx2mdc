@@ -197,9 +197,7 @@ end"""
         if self.is_Input_prev():
             content_file = content_file.replace("BBB", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("BBB", type_tag(f"{first_letters}_{last_number}"))    
+            content_file = content_file.replace("BBB", type_tag(self.prev_layers[0].name))    
 
         name_file = "{}.h".format(self.name)
 
@@ -295,9 +293,7 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
         if self.is_Input_prev():
             content_file = content_file.replace("BBB", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("BBB", type_tag(f"{first_letters}_{last_number}"))  
+            content_file = content_file.replace("BBB", type_tag(self.prev_layers[0].name))  
 
         name_file = "{}.cpp".format(self.name)
 
@@ -338,9 +334,7 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
         if self.is_Input_prev():
             content_file = content_file.replace("BBB", "in")
         else:
-            match = re.match(r'([a-zA-Z]+)_([0-9]+)', self.prev_layers[0].name)        
-            first_letters, last_number = match.groups()
-            content_file = content_file.replace("BBB", type_tag(f"{first_letters}_{last_number}"))    
+            content_file = content_file.replace("BBB", type_tag(self.prev_layers[0].name))    
 
 
         # initialization
