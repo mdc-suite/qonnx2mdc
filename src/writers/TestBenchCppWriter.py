@@ -444,9 +444,10 @@ class TestBenchCppWriter():
 
             elif(writer_node.operation == "Relu"):
 
+                # a Relu can be the last node: no successors
                 quant_relu = False
-                for pred in writer_node.model.find_direct_successors(writer_node.node):
-                    if "Quant" in pred.name:
+                for succ in writer_node.model.find_direct_successors(writer_node.node) or []:
+                    if succ.op_type == "Quant":
                         quant_relu = True
                     
                 

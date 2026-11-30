@@ -91,6 +91,11 @@ def test_relu_as_last_node():
         sizes = json.load(open(os.path.join(tmp, "json.json")))
         assert sizes["Relu_0"]["OUTPUT"] == [32, 16], sizes["Relu_0"]     # no Quant after it: the default
 
+        # the XDF writer also looked for the node after the Relu
+        backend(os.path.join(tmp, "out"), model)
+        xdf = open(os.path.join(tmp, "out", "example_output", "CAL", "XDF_file.xdf")).read()
+        assert 'dst="" dst-port="' in xdf and 'src="Relu_0" src-port="output_0"' in xdf
+
 
 if __name__ == "__main__":
     test_relu_as_last_node()
