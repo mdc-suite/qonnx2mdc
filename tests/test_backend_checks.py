@@ -222,7 +222,35 @@ def test_node_name_is_checked():
         assert not os.path.exists(os.path.join(tmp, "a", "out", "escaped_0"))
 
 
+def test_xdf_source_by_exact_tensor_name():
+    """Conv_0 writes tensor "a_long", Relu_0 writes "a", MaxPool_0 reads "a". The XDF writer found the
+    source of a tensor with a substring test, so "_a" matched Conv_0's "_a_long" first."""
+    from backend import backend
+    from frontend import frontend
+
+    w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
+    nodes = [helper.make_node("Conv", ["x", "w", "b"], ["a_long"], kernel_shape=[3, 3], pads=[1, 1, 1, 1], name="Conv_0"),
+             helper.make_node("Relu", ["a_long"], ["a"], name="Relu_0"),
+             helper.make_node("MaxPool", ["a"], ["o"], kernel_shape=[2, 2], strides=[2, 2], name="MaxPool_0")]
+    graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 6, 6])],
+                              [helper.make_tensor_value_info("o", TensorProto.FLOAT, [1, 4, 3, 3])],
+                              [numpy_helper.from_array(w.astype(np.float32), "w"),
+                               numpy_helper.from_array(np.zeros(4, np.float32), "b")],
+                              value_info=[helper.make_tensor_value_info(t, TensorProto.FLOAT, [1, 4, 6, 6])
+                                          for t in ("a_long", "a")])
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]), model_path)
+        backend(os.path.join(tmp, "out"), frontend(model_path))
+        xdf = open(os.path.join(tmp, "out", "example_output", "CAL", "XDF_file.xdf")).read()
+        import re
+        sources = re.findall(r'<Connection dst="([^"]*)" dst-port="[^"]*" src="([^"]*)"', xdf)
+        into_pool = [src for dst, src in sources if "mp_0" in dst or dst == "MaxPool_0"]
+        assert "Relu_0" in into_pool and "pe_Conv_0" not in into_pool, sources
+
+
 if __name__ == "__main__":
+    test_xdf_source_by_exact_tensor_name()
     test_node_name_is_checked()
     test_chw_of_shapes()
     test_quant_found_by_op_type()

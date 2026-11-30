@@ -536,5 +536,8 @@ class TestBenchCppWriter():
 
             # if the node has its output name equal to the one searched,
             # then return the node name
-            if (searched_id in node.map_of_out_elements["output_0"]):
+            if (searched_id == node.map_of_out_elements["output_0"]):
                 return node.name
+
+        # exact match only: a substring test could pick a tensor whose name contains this one
+        raise ValueError(f"No layer writes tensor {searched_id}")
