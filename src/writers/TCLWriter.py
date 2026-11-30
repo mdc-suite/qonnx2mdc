@@ -3,6 +3,7 @@
 # Authors: Francesco Ratto, Federico Manca (<name>.<surname>@unica.it)
 
 import os
+import shutil
 
 
 
@@ -55,7 +56,11 @@ class TCLWriter():
             for filename in os.listdir(path_hls):
                 file_path = os.path.join(path_hls, filename)
                 if filename != 'fifo_gen.v':
-                    os.remove(file_path)
+                    # a folder (e.g. a Vitis project from an earlier run) cannot be removed with os.remove
+                    if os.path.isdir(file_path):
+                        shutil.rmtree(file_path)
+                    else:
+                        os.remove(file_path)
         else:
             # Create the folder if it doesn't exist
             os.makedirs(path_hls)
@@ -95,7 +100,7 @@ class TCLWriter():
         set_top {}
     """
             # fill template with name of the project
-            if("Conv" in id):
+            if writer_node.operation == "Conv":       # the Conv top function is its pe
                 id_conv = "pe_" + id
                 prjset_TCL_file += template_init.format( id, id, id_conv)
             else:
@@ -125,7 +130,7 @@ class TCLWriter():
         add_files parameters_{}.h"""
             
             # fill template with name of the project
-            if("Conv" in id):
+            if writer_node.operation == "Conv":       # the Conv top function is its pe
                 id_conv = "pe_" + id
                 prjset_TCL_file += template.format(id_conv, id_conv, id, id, id)
                 prjset_TCL_file += self.get_TCL_body(id,id)

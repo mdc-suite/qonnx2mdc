@@ -263,7 +263,22 @@ def test_type_tag():
         raise AssertionError("a name without _<number> was accepted")
 
 
+def test_tcl_writer_cleans_hls_folder_with_subfolders():
+    """The TCL writer empties HLS/ except fifo_gen.v; a folder in it (an old Vitis project)
+    made os.remove fail with IsADirectoryError."""
+    from writers.TCLWriter import TCLWriter
+
+    with tempfile.TemporaryDirectory() as tmp:
+        hls = os.path.join(tmp, "HLS")
+        os.makedirs(os.path.join(hls, "old_project", "solution"))
+        for name in ("fifo_gen.v", "stale.tcl"):
+            open(os.path.join(hls, name), "w").close()
+        TCLWriter([], tmp)
+        assert os.listdir(hls) == ["fifo_gen.v"], os.listdir(hls)
+
+
 if __name__ == "__main__":
+    test_tcl_writer_cleans_hls_folder_with_subfolders()
     test_type_tag()
     test_xdf_source_by_exact_tensor_name()
     test_node_name_is_checked()
