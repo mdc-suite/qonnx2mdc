@@ -277,7 +277,23 @@ def test_tcl_writer_cleans_hls_folder_with_subfolders():
         assert os.listdir(hls) == ["fifo_gen.v"], os.listdir(hls)
 
 
+def test_backend_keeps_the_model():
+    """The backend put every node in the qonnx custom domain, so after it a Conv was no longer a
+    standard ONNX op and the model could not be run or saved as valid ONNX."""
+    from backend import backend
+    from frontend import frontend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        save_conv_then(model_path, "Relu")
+        model = frontend(model_path)
+        backend(os.path.join(tmp, "out"), model)
+        assert [n.domain for n in model.graph.node if n.op_type != "Quant"] == ["", "", ""], \
+            [(n.name, n.domain) for n in model.graph.node]
+
+
 if __name__ == "__main__":
+    test_backend_keeps_the_model()
     test_tcl_writer_cleans_hls_folder_with_subfolders()
     test_type_tag()
     test_xdf_source_by_exact_tensor_name()

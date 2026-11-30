@@ -105,27 +105,11 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
     
     
 
-    writer_list = []
-    count = 0
-# Iterate through each node in the graph
-    for node in onnx_model.graph.node:
-        node.domain= "qonnx.custom_op.general"
-
-        # Check the type of the node and call the corresponding writer function
-        writer_function = mapping.get(node.op_type)
-        if writer_function:
-            
-            path_writers_cpp = path_cpp + "/" + node.name
-            if not os.path.exists(path_writers_cpp):
-                # Create the folder
-                os.makedirs(path_writers_cpp)
-
-
-            if count == 0:
-                count += 1
-                types_file = path_cpp + "/my_types.h"
-                size_file = path_cpp + "/my_sizes.h"
-                types_tmp = """
+    # global type and size headers: each writer appends its own definitions, the #endif is added at the end
+    types_file = path_cpp + "/my_types.h"
+    size_file = path_cpp + "/my_sizes.h"
+    with open(types_file, "w") as new_file:
+        new_file.write("""
 #ifndef MY_TYPES_H
 #define MY_TYPES_H
 #include <ap_fixed.h>
@@ -134,34 +118,28 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
     typedef ap_fixed< 32, 16, AP_RND_CONV, AP_SAT>  ACT_mac;
     typedef ap_fixed< {}, {}, AP_RND_CONV, AP_SAT>  ACT_in;
 
-                """.format(*json_file[str(init.net_input)]["INPUT"])
-                size_tmp = """
+                """.format(*json_file[str(init.net_input)]["INPUT"]))
+    with open(size_file, "w") as new_file:
+        new_file.write("""
 #ifndef MY_SIZES_H
 #define MY_SIZES_H
-                """
-                # file creation
-                with open(types_file, "w") as new_file:
-                    new_file.write(types_tmp)
-                
-                # file creation
-                with open(size_file, "w") as new_file:
-                    new_file.write(size_tmp)
-
-                Writer = writer_function(node, onnx_model, init, json_file, types_file, size_file) 
-
-            else:
-                Writer = writer_function(node, onnx_model, init, json_file, types_file, size_file)            
-                
-            tmp_end = """
+                """)
+    tmp_end = """
 #endif
                 """
-            
-            Writer.write_CAL(path_cal)  
-            Writer.write_HLS(path_writers_cpp)
-            writer_list.append(Writer)
-            
 
-        # Quant nodes have no actor: their type is already the output type of the layer before them
+    writer_list = []
+    for node in onnx_model.graph.node:
+        writer_function = mapping.get(node.op_type)
+        if writer_function is None:
+            continue        # a Quant has no actor: its type is already the output type of the layer before it
+
+        path_writers_cpp = path_cpp + "/" + node.name
+        os.makedirs(path_writers_cpp, exist_ok=True)
+        Writer = writer_function(node, onnx_model, init, json_file, types_file, size_file)
+        Writer.write_CAL(path_cal)
+        Writer.write_HLS(path_writers_cpp)
+        writer_list.append(Writer)
 
          
 
