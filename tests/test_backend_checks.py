@@ -16,6 +16,7 @@ import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
 
+sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
@@ -97,7 +98,26 @@ def test_relu_as_last_node():
         assert 'dst="" dst-port="' in xdf and 'src="Relu_0" src-port="output_0"' in xdf
 
 
+def test_quant_right_after_conv_is_refused():
+    """Conv_0 -> Quant_0 -> Relu_0: the pe would write its accumulator type and the Quant rounding
+    would be lost (before: a TypeError in the XDF writer). Now refused with the Conv name."""
+    from backend import backend
+    from frontend import frontend
+    from test_quant_nodes import build_act_quant_model
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        build_act_quant_model(model_path)
+        try:
+            backend(os.path.join(tmp, "out"), frontend(model_path))
+        except NotImplementedError as e:
+            assert "Conv_0" in str(e), e
+        else:
+            raise AssertionError("Conv -> Quant was generated")
+
+
 if __name__ == "__main__":
+    test_quant_right_after_conv_is_refused()
     test_relu_as_last_node()
     test_unsupported_op_is_refused()
     test_conv_window_attributes_are_checked()

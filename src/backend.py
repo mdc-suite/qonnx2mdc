@@ -85,6 +85,13 @@ def backend(path_output = "None", model_qonnx = "None"):
                    if n.op_type not in mapping and n.op_type not in ("Quant", "BipolarQuant")]
     if unsupported:
         raise NotImplementedError("No hardware writer for: " + ", ".join(unsupported))
+    # the pe writes its exact accumulator type, with no separate output type to round to
+    quant_after_mac = [n.name for n in qonnx_model.graph.node if n.op_type in ("Conv", "Gemm")
+                       and any(s.op_type in ("Quant", "BipolarQuant")
+                               for s in qonnx_model.find_direct_successors(n) or [])]
+    if quant_after_mac:
+        raise NotImplementedError("A Quant right after a Conv or Gemm is not supported yet: "
+                                  + ", ".join(quant_after_mac))
 
     init = Initializer(qonnx_model)
 
