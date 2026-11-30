@@ -2,6 +2,8 @@
 
 An op with no writer used to be skipped with a printed message, so the generated network
 silently missed a layer. Now the backend stops before writing anything.
+The same holds for Conv attributes the line buffer cannot follow: asymmetric pads and
+dilations used to be ignored, so the output was computed with the wrong window.
 
 Run: python tests/test_backend_checks.py
 """
@@ -16,11 +18,12 @@ from onnx import TensorProto, helper, numpy_helper
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
-def save_conv_then(path, op_type):
-    """Conv_0 -> <op_type>_0 -> MaxPool_0, float weights on the 2^-6 grid."""
-    w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
-    nodes = [helper.make_node("Conv", ["x", "w", "b"], ["y"], kernel_shape=[3, 3], pads=[1, 1, 1, 1],
-                              strides=[1, 1], group=1, dilations=[1, 1], name="Conv_0"),
+def save_conv_then(path, op_type, kernel=3, pads=(1, 1, 1, 1), dilations=(1, 1)):
+    """Conv_0 -> <op_type>_0 -> MaxPool_0, float weights on the 2^-6 grid.
+    The Conv attributes must keep the 6x6 size."""
+    w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, kernel, kernel)) * 64) / 64
+    nodes = [helper.make_node("Conv", ["x", "w", "b"], ["y"], kernel_shape=[kernel, kernel], pads=list(pads),
+                              strides=[1, 1], group=1, dilations=list(dilations), name="Conv_0"),
              helper.make_node(op_type, ["y"], ["r"], name=op_type + "_0"),
              helper.make_node("MaxPool", ["r"], ["o"], kernel_shape=[2, 2], strides=[2, 2], name="MaxPool_0")]
     graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 6, 6])],
@@ -47,6 +50,24 @@ def test_unsupported_op_is_refused():
             raise AssertionError("a network with a Tanh was generated without it")
 
 
+def test_conv_window_attributes_are_checked():
+    from backend import backend
+    from frontend import frontend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        for attrs, message in (({"kernel": 2, "pads": (1, 1, 0, 0)}, "asymmetric pads"),
+                               ({"pads": (2, 2, 2, 2), "dilations": (2, 2)}, "dilations")):
+            save_conv_then(model_path, "Relu", **attrs)
+            try:
+                backend(os.path.join(tmp, "out_" + message.split()[0]), frontend(model_path))
+            except NotImplementedError as e:
+                assert message in str(e), e
+            else:
+                raise AssertionError(f"Conv with {attrs} was generated")
+
+
 if __name__ == "__main__":
     test_unsupported_op_is_refused()
+    test_conv_window_attributes_are_checked()
     print("PASS")

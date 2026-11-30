@@ -41,8 +41,13 @@ class ConvWriter(HLSWriter):
         self.recover_data_from_reader(node, model, init, json_file)
 
         
-        pads = [0, 0, 0, 0]  # Default value for pads
-        group = 1            # ONNX default: normal (not grouped) convolution
+        # ONNX defaults
+        pads = [0, 0, 0, 0]
+        group = 1
+        stride = [1, 1]
+        dilations = [1, 1]
+        auto_pad = "NOTSET"
+        kernel_shape = list(model.get_initializer(node.input[1]).shape[2:])
 
         for attr in node.attribute:
             if attr.name == "pads":
@@ -55,6 +60,16 @@ class ConvWriter(HLSWriter):
                 group = helper.get_attribute_value(attr)
             elif attr.name == "dilations":
                 dilations = helper.get_attribute_value(attr)
+            elif attr.name == "auto_pad":
+                auto_pad = helper.get_attribute_value(attr).decode()
+
+        # the line buffer pads top and bottom (left and right) by the same amount, without dilation
+        if auto_pad != "NOTSET":
+            raise NotImplementedError(f"{node.name}: auto_pad {auto_pad} is not supported, use explicit pads")
+        if pads[0] != pads[2] or pads[1] != pads[3]:
+            raise NotImplementedError(f"{node.name}: asymmetric pads {list(pads)} are not supported")
+        if any(d != 1 for d in dilations):
+            raise NotImplementedError(f"{node.name}: dilations {list(dilations)} are not supported")
 
 
         # recover hyperparameters
