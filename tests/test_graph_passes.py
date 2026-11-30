@@ -64,7 +64,26 @@ def test_identity_as_last_node():
     assert [n.op_type for n in after.graph.node] == ["Conv"] and same_output(model, after)
 
 
+def test_fold_two_conv_bias_adds():
+    """Conv_0 (no bias) -> Add const -> Conv_1 (with bias) -> Add const. Both Adds fold, the Convs
+    keep their names and order, and Conv_1 keeps its own bias plus the constant."""
+    from transformations.foldaddintoconv import FoldAddIntoConv
+
+    rng = np.random.default_rng(3)
+    inits = {"w0": rng.standard_normal((2, 2, 1, 1)), "w1": rng.standard_normal((2, 2, 1, 1)),
+             "b1": rng.standard_normal(2), "c0": rng.standard_normal((1, 2, 1, 1)), "c1": rng.standard_normal((1, 2, 1, 1))}
+    nodes = [conv("Conv_0", "x", "y0", "w0"),
+             helper.make_node("Add", ["y0", "c0"], ["a0"], name="Add_0"),
+             helper.make_node("Conv", ["a0", "w1", "b1"], ["y1"], kernel_shape=[1, 1], name="Conv_1"),
+             helper.make_node("Add", ["c1", "y1"], ["o"], name="Add_1")]       # constant on the first port
+    model = make_model(nodes, inits, (1, 2, 4, 4))
+    after = make_model(nodes, inits, (1, 2, 4, 4)).transform(FoldAddIntoConv())
+    assert [n.name for n in after.graph.node] == ["Conv_0", "Conv_1"], [n.name for n in after.graph.node]
+    assert same_output(model, after)
+
+
 if __name__ == "__main__":
+    test_fold_two_conv_bias_adds()
     test_identity_with_two_readers_and_second_port()
     test_identity_as_last_node()
     print("PASS")
