@@ -45,7 +45,8 @@ def test_line_buffer_has_no_false_dependence():
         backend(os.path.join(tmp, "out"), frontend(model_path))
         cpp = os.path.join(tmp, "out", "example_output", "Cpp")
         headers = [os.path.join(d, f) for d, _, files in os.walk(cpp) for f in files if f == "my_hls_video.h"]
-        assert len(headers) == 3, headers    # Conv_0, Relu_0, MaxPool_0
+        # only the line buffers use LineBuffer: the Relu (and GAP) actors get no copy of the header
+        assert sorted(os.path.basename(os.path.dirname(h)) for h in headers) == ["Conv_0", "MaxPool_0"], headers
         for h in headers:
             assert "dependence variable=val" not in open(h).read(), h
 
