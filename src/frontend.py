@@ -5,7 +5,6 @@
 import os
 import sys
 import onnx
-import tensorflow as tf
 from qonnx.core.modelwrapper import ModelWrapper as mw
 from converter import Converter_qonnx
 from checks import check_model
@@ -13,8 +12,6 @@ from checks import check_model
 
 def frontend(onnx_path = "None", out_dir = None):
 
-    tf.keras.backend.clear_session()
-    print("TensorFlow version:", tf.__version__)
     print("Onnx version:", onnx.__version__)
 
  

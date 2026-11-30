@@ -2,9 +2,6 @@
 # Licensed under BSD 3-Clause License (see LICENSE)
 # Authors: Francesco Ratto, Federico Manca (federico.manca@unica.it)
 
-import tensorflow as tf
-tf.keras.backend.clear_session()
-print("TensorFlow version:", tf.__version__) # add debug mode
 import json
 import re
 import numpy as np
