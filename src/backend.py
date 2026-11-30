@@ -5,22 +5,13 @@
 import json
 import re
 import numpy as np
-import onnx
-import os
 import os
 from datetime import datetime
-from qonnx.core.modelwrapper import ModelWrapper as mw
 from writers.Initializer import Initializer
-from qonnx.custom_op.registry import getCustomOp
-from math import log2, ceil
 
-#check how to make this imports correctly
-#maybe a python package with a __init__.py file is required
-from writers import mapping
-from writers import ConvWriter, GemmWriter, ReluWriter, BatchNormalizationWriter, MaxPoolWriter, SigmoidWriter, GlobalAveragePoolWriter , ConcatWriter, AddWriter # Import your layer writer functions
+from writers import mapping        # ONNX op type -> layer writer class
 from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
-from writers.TestBenchCppWriter import TestBenchCppWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
 
 
@@ -113,19 +104,6 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
     # Load the ONNX model
     
     
-    # Dictionary mapping ONNX operation types to layer writer functions
-    layer_writers = {
-        "Conv": ConvWriter,  
-        "Gemm": GemmWriter,  
-        "Relu": ReluWriter,  
-        "BatchNormalization": BatchNormalizationWriter,
-        "MaxPool": MaxPoolWriter,
-        "Sigmoid": SigmoidWriter,
-        "GlobalAveragePool": GlobalAveragePoolWriter,
-        "Concat": ConcatWriter,
-        "Add": AddWriter
-        # Add more mappings for other layer types as needed
-    }
 
     writer_list = []
     count = 0
@@ -134,7 +112,7 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
         node.domain= "qonnx.custom_op.general"
 
         # Check the type of the node and call the corresponding writer function
-        writer_function = layer_writers.get(node.op_type)
+        writer_function = mapping.get(node.op_type)
         if writer_function:
             
             path_writers_cpp = path_cpp + "/" + node.name
@@ -597,24 +575,3 @@ endmodule
     # file creation
     with open(os.path.join(path, name_file), "w") as new_file:
         new_file.write(content_file)
-
-
-def run_vitis_hls(script_file):
-    import subprocess
-
-    # Command to run Vitis HLS
-    command = ['vitis_hls', '-f', script_file]
-    
-    # Run the command
-    try:
-        subprocess.run(command, check=True)
-        print("Vitis HLS completed successfully.")
-    except subprocess.CalledProcessError as e:
-        print("Error running Vitis HLS:", e)
-
-
-    
-# Run Vitis HLS
-#run_vitis_hls(script_file)
-
-
