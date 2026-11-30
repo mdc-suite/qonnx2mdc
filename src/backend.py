@@ -296,7 +296,7 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
 
 
             if node.op_type == "Quant" or node.op_type == "BipolarQuant":
-                print("skipping quant")
+                pass        # a Quant has no actor: its type is the output type of the layer before it
             elif node.op_type == "BatchNormalization":
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,
@@ -398,7 +398,6 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 "OUTPUT": output_size
                 }
 
-        print("OUTPUT INFO", output_info)
         
         with open(output_file_path, "w") as json_file:
             json.dump(output_info, json_file, indent=4)

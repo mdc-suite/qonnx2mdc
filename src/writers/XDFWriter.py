@@ -320,9 +320,6 @@ class XDFWriter():
 
                         src_node_name = self.get_node_name_in_writer_list_from_its_output_id(
                             self.node_list, writer_node.map_of_in_elements[input_name])
-                        print(writer_node.name)
-                        print(writer_node.map_of_in_elements)
-                        print(writer_node.map_of_out_elements)
                         
                         if("Conv" in src_node_name):
                             if(("weight" not in src_node_name) and ("weight" not in src_node_name) and ("weight" not in src_node_name)):

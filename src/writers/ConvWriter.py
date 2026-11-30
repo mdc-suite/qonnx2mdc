@@ -762,11 +762,8 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
 
         enter_id = "_"+self.node.input[1]
 
-        print(enter_id)
-        print(self.init.parameters_values[enter_id].shape)
         # [Co, Ci/group, kh, kw] -> [Ci, kh, kw, Co/group], the order the weight actor streams
         weight_values = group_weights_hwc(self.init.parameters_values[enter_id], self.group)
-        print("DEBUG - Weights reshaped for layer {}: {}".format(self.name, weight_values.shape))
         weight_values = str(weight_values.tolist())
 
         weight_values = weight_values.replace("[","{")
@@ -780,7 +777,6 @@ Loop_scrittura:for(hkern=0; hkern < kern_s_h_BBB ; hkern++){
         weight = weight.replace("AAA", self.name)
 
         #enter_id = self.map_of_in_elements["bias"]
-        print(self.node.input)
         if len(self.node.input) > 2:
             bias = self.init.parameters_values["_" + self.node.input[2]]
         else:

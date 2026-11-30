@@ -29,7 +29,6 @@ class RemoveTranspose(Transformation):
 
                 
 
-                print("DEBUG FRONTEND", shape)
 
                 if predecessors:
                     predecessor = predecessors[0]

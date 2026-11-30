@@ -62,7 +62,6 @@ class HLSWriter():
                         nodes_parameters.append(input_)
                         if self.node.op_type == "MatMul":
                             #initializer can be the input actually
-                            print("matmul can have initializers as inputs, so I add it to the inputs")
                             for key,value in self.init.parameters_values.items():
                                 if input_ in key:
                                     nodes_input.append(value)
@@ -172,11 +171,9 @@ class HLSWriter():
             is_quant = layer.op_type in ("Quant", "BipolarQuant")
             if "_"+layer.output[0] in inputs and is_quant:
                 prev_layers = self.model.find_direct_predecessors(layer)
-                print("Found layer with Quant in Input")
                 if prev_layers is not None:
                     for prv in prev_layers:
                         prev.append(prv)
-                    print("This layer has in input:", prev)
                 elif prev_layers is None and "global_in" in layer.input[0]:
                     # if the previous layer is not found, it means that the input is the global input
                     # so we add the global input to the list of previous layers

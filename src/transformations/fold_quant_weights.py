@@ -77,7 +77,6 @@ class FoldQuantWeights(Transformation):
                     q_node_output = execution_context[node_out]
                     # Check we can directly constant fold
                     if unity_scale:
-                        print("unity scale")
                         # use the execution result as an initializer
                         model.set_initializer(node_out, q_node_output)
                     else:
