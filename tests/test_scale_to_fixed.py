@@ -30,6 +30,7 @@ def test_fixed_point_type_covers_quant_range():
         (RELU6_SCALE, 8, False, "FIXED<9,4>"),   # 0 .. 6 needs 4 integer bits plus the sign
         (0.04251, 8, True, "FIXED<8,4>"),        # -5.4 .. 5.4
         (2.0 ** -5, 8, True, "FIXED<8,3>"),      # a power of two maps exactly
+        (2.0 ** -6, 4, True, "FIXED<4,-2>"),     # small scale, few bits: step stays 2^-6
     ]
     for scale, bits, signed, expected in cases:
         dtype, frac = fixed_point_type(scale, bits, signed)

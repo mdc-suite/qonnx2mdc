@@ -20,8 +20,10 @@ def fixed_point_type(scale, bits, signed=True):
     ap_fixed is signed, so an unsigned Quant gets one more bit for the sign.
     """
     tot_width = int(bits) + (0 if signed else 1)
-    # small margin: a power-of-two scale stored as float32 must keep its exact exponent
-    fract_width = min(floor(log2(1 / float(np.max(scale))) + 1e-6), tot_width)
+    # small margin: a power-of-two scale stored as float32 must keep its exact exponent.
+    # No upper limit: a small scale gives more fractional bits than total bits, i.e. a
+    # negative integer width (ap_fixed<4,-2> has step 2^-6), which ap_fixed supports.
+    fract_width = floor(log2(1 / float(np.max(scale))) + 1e-6)
     return FixedPointType(tot_width, tot_width - fract_width), fract_width
 
 
