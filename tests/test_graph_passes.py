@@ -82,8 +82,26 @@ def test_fold_two_conv_bias_adds():
     assert same_output(model, after)
 
 
+def test_matmul_add_to_gemm():
+    """MatMul_0 -> Add_0 (constant on the first port) becomes a Gemm; MatMul_1 -> Add_1, whose other
+    input is the Gemm output (a residual sum), is not a bias and stays as it is."""
+    from transformations.matmul_to_gemm import MatMul_to_Gemm
+
+    rng = np.random.default_rng(4)
+    inits = {"w0": rng.standard_normal((4, 4)), "w1": rng.standard_normal((4, 4)), "c0": rng.standard_normal(4)}
+    nodes = [helper.make_node("MatMul", ["x", "w0"], ["m0"], name="MatMul_0"),
+             helper.make_node("Add", ["c0", "m0"], ["y"], name="Add_0"),
+             helper.make_node("MatMul", ["y", "w1"], ["m1"], name="MatMul_1"),
+             helper.make_node("Add", ["m1", "y"], ["o"], name="Add_1")]
+    model = make_model(nodes, inits, (1, 4), in_shape=(1, 4))
+    after = make_model(nodes, inits, (1, 4), in_shape=(1, 4)).transform(MatMul_to_Gemm())
+    assert [n.op_type for n in after.graph.node] == ["Gemm", "MatMul", "Add"], [n.op_type for n in after.graph.node]
+    assert same_output(model, after, in_shape=(1, 4))
+
+
 if __name__ == "__main__":
     test_fold_two_conv_bias_adds()
+    test_matmul_add_to_gemm()
     test_identity_with_two_readers_and_second_port()
     test_identity_as_last_node()
     print("PASS")
