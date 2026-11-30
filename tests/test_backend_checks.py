@@ -202,7 +202,28 @@ def test_chw_of_shapes():
         raise AssertionError("a batch of 3 was accepted")
 
 
+def test_node_name_is_checked():
+    """A node name is used as a folder name and as a C++ function name; "../x" used to create a
+    folder outside the output folder."""
+    from backend import backend
+    from frontend import frontend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        save_conv_then(model_path, "Relu")
+        model = frontend(model_path)
+        model.graph.node[0].name = "../escaped_0"
+        try:
+            backend(os.path.join(tmp, "a", "out"), model)
+        except ValueError as e:
+            assert "../escaped_0" in str(e), e
+        else:
+            raise AssertionError("a node name with a path was accepted")
+        assert not os.path.exists(os.path.join(tmp, "a", "out", "escaped_0"))
+
+
 if __name__ == "__main__":
+    test_node_name_is_checked()
     test_chw_of_shapes()
     test_quant_found_by_op_type()
     test_maxpool_attributes()

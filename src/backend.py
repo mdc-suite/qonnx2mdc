@@ -6,6 +6,7 @@ import tensorflow as tf
 tf.keras.backend.clear_session()
 print("TensorFlow version:", tf.__version__) # add debug mode
 import json
+import re
 import numpy as np
 import onnx
 import os
@@ -79,6 +80,12 @@ def backend(path_output = "None", model_qonnx = "None"):
 
 
     #---------------------------Optimization for QONNX Model----------------------------------------#
+
+    # node names become folder names and C++ function names: they must be C identifiers
+    # (this also keeps "/" and ".." out of the output paths)
+    bad_names = [n.name for n in qonnx_model.graph.node if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n.name)]
+    if bad_names:
+        raise ValueError("Node names must be C identifiers: " + ", ".join(repr(n) for n in bad_names))
 
     # fail before writing anything: an op with no writer would be left out of the hardware
     unsupported = [f"{n.name} ({n.op_type})" for n in qonnx_model.graph.node
