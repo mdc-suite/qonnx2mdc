@@ -137,9 +137,6 @@ class HLSWriter():
         self.prev_layers = self.find_prev_layers()
 
         self.input_, self.parameters = self.nodes_input()
-        if self.prev_layers and "Quant" in self.prev_layers:
-            self.prev_layers = self.model.find_direct_predecessors(self.prev_layers[0])
-            self.input_, self.parameters = self.nodes_input()
         self.output_ = self.nodes_output()
         
         self.isizes = self.node_isizes()
@@ -171,7 +168,9 @@ class HLSWriter():
             # if the output of a Reader node is in the list of the
             # input and parameters of the ONNX node, then the Reader Node
             # is a previous layer of the ONNX node
-            if "_"+layer.output[0] in inputs and "Quant" in layer.name:
+            # a Quant in between is skipped: the previous layer is the one before it
+            is_quant = layer.op_type in ("Quant", "BipolarQuant")
+            if "_"+layer.output[0] in inputs and is_quant:
                 prev_layers = self.model.find_direct_predecessors(layer)
                 print("Found layer with Quant in Input")
                 if prev_layers is not None:
@@ -182,34 +181,13 @@ class HLSWriter():
                     # if the previous layer is not found, it means that the input is the global input
                     # so we add the global input to the list of previous layers
                     prev.append(self.init.net_input)
-            elif "_"+layer.output[0] in inputs and "Quant" not in layer.name :
+            elif "_"+layer.output[0] in inputs and not is_quant:
                 # save the Reader node
                 prev.append(layer)
 
         # return the list of previous Reader node if not empty,
         # else return None
         return prev if prev else None
-
-    # sort Reader nodes according to their relation IO
-    #   it has the same procedure as the one in onnxparser.py
-    def sort_layers(self):
-
-        done = False
-
-        while not done:
-            done = True
-
-            for i, layer in enumerate(self.net):
-
-                out = layer.output_[0]
-
-                for j, l in enumerate(self.net):
-
-                    if out in l.input_ and j<i:
-                        done = False
-                        self.net[i], self.net[j] = self.net[j], self.net[i] #swap
-
-
 
     def get_my_size(self, spec_node = None):
 

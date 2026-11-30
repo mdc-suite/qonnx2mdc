@@ -155,7 +155,38 @@ def test_maxpool_attributes():
             raise AssertionError("MaxPool with pads was generated")
 
 
+def test_quant_found_by_op_type():
+    """Conv_0 -> Relu_0 -> activation Quant named "Act_0" -> Conv_1. The previous layer of Conv_1
+    is Relu_0; the Quant used to be recognised only when "Quant" was in its name."""
+    from backend import backend
+    from frontend import frontend
+
+    rng = np.random.default_rng(0)
+    w = {n: np.round(rng.uniform(-1, 1, (4, c, 3, 3)) * 64) / 64 for n, c in (("w0", 3), ("w1", 4))}
+    nodes = [helper.make_node("Conv", ["x", "w0", "b"], ["y0"], kernel_shape=[3, 3], pads=[1, 1, 1, 1], name="Conv_0"),
+             helper.make_node("Relu", ["y0"], ["r"], name="Relu_0"),
+             helper.make_node("Quant", ["r", "s", "zero", "bits"], ["rq"], name="Act_0", domain="qonnx.custom_op.general",
+                              signed=0, narrow=0, rounding_mode="ROUND"),
+             helper.make_node("Conv", ["rq", "w1", "b"], ["y1"], kernel_shape=[3, 3], pads=[1, 1, 1, 1], name="Conv_1"),
+             helper.make_node("MaxPool", ["y1"], ["o"], kernel_shape=[2, 2], strides=[2, 2], name="MaxPool_0")]
+    inits = [numpy_helper.from_array(v.astype(np.float32), n) for n, v in w.items()] + \
+            [numpy_helper.from_array(np.asarray(v, np.float32), n) for n, v in
+             (("b", np.zeros(4)), ("s", 2.0 ** -4), ("zero", 0.0), ("bits", 8.0))]
+    graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 6, 6])],
+                              [helper.make_tensor_value_info("o", TensorProto.FLOAT, [1, 4, 3, 3])], inits,
+                              value_info=[helper.make_tensor_value_info(t, TensorProto.FLOAT, [1, 4, 6, 6])
+                                          for t in ("y0", "r", "rq", "y1")])
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13),
+                                                          helper.make_opsetid("qonnx.custom_op.general", 1)]), model_path)
+        backend(os.path.join(tmp, "out"), frontend(model_path))
+        header = open(os.path.join(tmp, "out", "example_output", "Cpp", "Conv_1", "line_buffer_Conv_1.h")).read()
+        assert "ACT_r0" in header and "ACT_a0" not in header, header
+
+
 if __name__ == "__main__":
+    test_quant_found_by_op_type()
     test_maxpool_attributes()
     test_quant_right_after_conv_is_refused()
     test_relu_as_last_node()
