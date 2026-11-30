@@ -4,6 +4,7 @@
 # Francesco Ratto, Federico Manca (<name>.<surname>@unica.it)
 # Stefano Esposito
 
+import math
 import os
 import re
 
@@ -223,9 +224,11 @@ end"""
             new_file.write(f"#include \"my_types_{self.name}.h\" \n\n")
             new_file.write("const ACT_s0 sigmoid_table[] = {")
             
+            # entry i is sigmoid(-16 + i/32): the table covers [-16, 16) in steps of 1/32,
+            # the range the index computation in the .cpp assumes
             for i in range(table_size):
                 x_value = 32.0 * (i - table_size / 2.0) / table_size
-                sigmoid_value = 1 / (1 + 2.71828 ** (-x_value))  # Sigmoid approximation using ap_fixed
+                sigmoid_value = 1 / (1 + math.exp(-x_value))
                 new_file.write(f" ACT_s0({sigmoid_value:.6f})")
                 
                 if i < table_size - 1:
@@ -245,18 +248,9 @@ end"""
         do_nothing = False
         lut_or_discrete = False
 
-        '''
-        input.to_double(): This converts the fixed-point input value (ap_fixed<32,16>) to a double-precision floating-point value. This conversion is necessary because the original calculation involved floating-point values, and we want to maintain compatibility.
-
-        (input.to_double() + 8.0): This shifts the input values by 8 units to the right. The goal is to map the original range of input values, which is assumed to be within the range [-8.0, 8.0], to a positive range [0.0, 16.0]. Adding 8.0 achieves this shift.
-
-        * TABLE_SIZE: This scales the shifted values by the TABLE_SIZE. The result is that the shifted values now span the range [0.0, TABLE_SIZE * 16.0].
-
-        / 16.0: This further scales the values by 16.0. This division ensures that the final values are in the range [0.0, TABLE_SIZE].
-
-        (int): This converts the result to an integer, rounding down to the nearest integer. This integer value is then used as the index for the sigmoid_table.
-
-        '''
+        # the index is computed in fixed point (no double arithmetic, which costs DSPs):
+        # round((v + 16) * 32) picks the nearest table entry, inputs outside [-16, 16) clamp
+        # to the first or last entry, where the sigmoid is 0 or 1 within 1.2e-7
 
         if do_nothing:
             content_file = \
@@ -341,12 +335,16 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
         ACT_CCC result;
 	for(i=0; i<in_s_CCC; i++){
 		input_0.read(v);
-                int index = (int)((v.to_double() + 32.0) * TABLE_SIZE / 64.0);
-                // Ensure the index is within bounds
-                if (index < 0) {
+                int index;
+                if (v < -16) {
                     index = 0;
-                } else if (index >= TABLE_SIZE) {
+                } else if (v >= 16) {
                     index = TABLE_SIZE - 1;
+                } else {
+                    // v in [-16, 16): t = v + 16 + 1/64 in (0, 32.02), 14 fractional bits
+                    ap_fixed<21, 7> t = (ap_fixed<21, 7>)v + (ap_fixed<21, 7>)(16.0 + 1.0 / 64);
+                    index = (int)(t * 32);
+                    if (index >= TABLE_SIZE) index = TABLE_SIZE - 1;
                 }
                 // Retrieve and return the sigmoid value from the lookup table
                 result = (ACT_CCC)sigmoid_table[index];
