@@ -1,0 +1,52 @@
+"""Backend input checks: models the backend cannot turn into hardware are refused with a clear error.
+
+An op with no writer used to be skipped with a printed message, so the generated network
+silently missed a layer. Now the backend stops before writing anything.
+
+Run: python tests/test_backend_checks.py
+"""
+import os
+import sys
+import tempfile
+
+import numpy as np
+import onnx
+from onnx import TensorProto, helper, numpy_helper
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+
+def save_conv_then(path, op_type):
+    """Conv_0 -> <op_type>_0 -> MaxPool_0, float weights on the 2^-6 grid."""
+    w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
+    nodes = [helper.make_node("Conv", ["x", "w", "b"], ["y"], kernel_shape=[3, 3], pads=[1, 1, 1, 1],
+                              strides=[1, 1], group=1, dilations=[1, 1], name="Conv_0"),
+             helper.make_node(op_type, ["y"], ["r"], name=op_type + "_0"),
+             helper.make_node("MaxPool", ["r"], ["o"], kernel_shape=[2, 2], strides=[2, 2], name="MaxPool_0")]
+    graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 6, 6])],
+                              [helper.make_tensor_value_info("o", TensorProto.FLOAT, [1, 4, 3, 3])],
+                              [numpy_helper.from_array(w.astype(np.float32), "w"),
+                               numpy_helper.from_array(np.zeros(4, np.float32), "b")],
+                              value_info=[helper.make_tensor_value_info(t, TensorProto.FLOAT, [1, 4, 6, 6])
+                                          for t in ("y", "r")])
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]), path)
+
+
+def test_unsupported_op_is_refused():
+    from backend import backend
+    from frontend import frontend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        save_conv_then(model_path, "Tanh")
+        try:
+            backend(os.path.join(tmp, "out"), frontend(model_path))
+        except NotImplementedError as e:
+            assert "Tanh_0 (Tanh)" in str(e), e
+        else:
+            raise AssertionError("a network with a Tanh was generated without it")
+
+
+if __name__ == "__main__":
+    test_unsupported_op_is_refused()
+    print("PASS")

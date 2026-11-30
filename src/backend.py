@@ -18,6 +18,7 @@ from math import log2, ceil
 
 #check how to make this imports correctly
 #maybe a python package with a __init__.py file is required
+from writers import mapping
 from writers import ConvWriter, GemmWriter, ReluWriter, BatchNormalizationWriter, MaxPoolWriter, SigmoidWriter, GlobalAveragePoolWriter , ConcatWriter, AddWriter # Import your layer writer functions
 from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
@@ -79,6 +80,12 @@ def backend(path_output = "None", model_qonnx = "None"):
 
     #---------------------------Optimization for QONNX Model----------------------------------------#
 
+    # fail before writing anything: an op with no writer would be left out of the hardware
+    unsupported = [f"{n.name} ({n.op_type})" for n in qonnx_model.graph.node
+                   if n.op_type not in mapping and n.op_type not in ("Quant", "BipolarQuant")]
+    if unsupported:
+        raise NotImplementedError("No hardware writer for: " + ", ".join(unsupported))
+
     init = Initializer(qonnx_model)
 
     writeJson(qonnx_model,output_path + "/json.json", init)
@@ -109,17 +116,12 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
         # Add more mappings for other layer types as needed
     }
 
-    relu_check = False
     writer_list = []
     count = 0
 # Iterate through each node in the graph
     for node in onnx_model.graph.node:
         node.domain= "qonnx.custom_op.general"
 
-        # Check if the node represents a ReLU operation
-        if node.op_type == "Relu":
-            relu_check = True
-            
         # Check the type of the node and call the corresponding writer function
         writer_function = layer_writers.get(node.op_type)
         if writer_function:
@@ -170,14 +172,8 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
             writer_list.append(Writer)
             
 
-            
-            
-            
-        elif node.op_type == "Quant" and relu_check:
-            relu_check = False
-        else:
-            print(f"Unsupported layer type: {node.op_type}")
-        
+        # Quant nodes have no actor: their type is already the output type of the layer before them
+
          
 
     XDFWriter_ = XDFWriter(writer_list, path_cal)
