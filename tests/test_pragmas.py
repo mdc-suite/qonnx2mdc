@@ -5,6 +5,10 @@ ignored" for it. The struct streams (weight and bias items) now use aggregate, w
 struct into one word like DATA_PACK did (csynth of a small Conv: same 128-bit weight port, same
 resources, and no warning).
 
+The LineBuffer class in my_hls_video.h declared val free of inter and intra dependences, but
+the line buffer reads and writes the same column of val in one iteration. Verilog cosim of a Conv
+line buffer passed with and without those pragmas and was 8 % faster without them, so they are gone.
+
 Run: python tests/test_pragmas.py
 """
 import os
@@ -30,6 +34,23 @@ def test_no_data_pack():
         assert code.count("#pragma HLS aggregate variable=") == 4, code.count("#pragma HLS aggregate variable=")
 
 
+def test_line_buffer_has_no_false_dependence():
+    from backend import backend
+    from frontend import frontend
+    from test_backend_checks import save_conv_then
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        save_conv_then(model_path, "Relu")
+        backend(os.path.join(tmp, "out"), frontend(model_path))
+        cpp = os.path.join(tmp, "out", "example_output", "Cpp")
+        headers = [os.path.join(d, f) for d, _, files in os.walk(cpp) for f in files if f == "my_hls_video.h"]
+        assert len(headers) == 3, headers    # Conv_0, Relu_0, MaxPool_0
+        for h in headers:
+            assert "dependence variable=val" not in open(h).read(), h
+
+
 if __name__ == "__main__":
     test_no_data_pack()
+    test_line_buffer_has_no_false_dependence()
     print("PASS")

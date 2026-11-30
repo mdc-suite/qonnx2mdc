@@ -647,8 +647,6 @@ class LineBuffer<ROWS, COLS, T, 0> {
 public:
     LineBuffer() {
 #pragma HLS array_partition variable=val dim=1 complete
-#pragma HLS dependence variable=val inter false
-#pragma HLS dependence variable=val intra false
     };
     /* LineBuffer main APIs */
     void shift_pixels_up(int col);
