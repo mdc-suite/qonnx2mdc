@@ -9,12 +9,6 @@ from backend import backend
 def main():
     print("------------- QONNX TO MDC ---------")
     
-    import sys
-    # Using sys.argv
-    path1 = sys.argv[1]
-    path2 = sys.argv[2]
-
-    # Using argparse
     import argparse
 
     parser = argparse.ArgumentParser()
