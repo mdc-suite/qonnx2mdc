@@ -39,10 +39,6 @@ def quant_type(model, node):
 class IntToFixedQuant(Transformation):
     "Convert the annotation of the Quant layer from Int to Fixed"
     
-    def __init__(self):
-        super().__init__()
-        self.applied = False  # Avoid reapplying transformation
-
     def apply(self, model):
         graph = model.graph
         node_ind = 0

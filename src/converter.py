@@ -9,7 +9,6 @@ from transformations.remove_transpose import RemoveTranspose
 from transformations.remove_reshape import RemoveReshape
 from transformations.remove_identity import RemoveIdentityOperations
 from transformations.remove_flatten import RemoveFlatten
-from transformations.set_nchw import SetNCHW_Shape
 from transformations.remove_squeeze import RemoveSqueeze
 from transformations.foldaddintoconv import FoldAddIntoConv
 from transformations.inttofixed_quant import IntToFixedQuant
@@ -45,7 +44,6 @@ class Converter_qonnx(Transformation):
         model = model.transform(MatMul_to_Gemm())
         model = model.transform(RemoveIdentityOperations())
         model = model.transform(RemoveFlatten())
-        #model = model.transform(SetNCHW_Shape())
         model = model.transform(Set4D())
         model = model.transform(InferShapes())
         

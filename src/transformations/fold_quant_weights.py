@@ -34,9 +34,7 @@ class FoldQuantWeights(Transformation):
                 node_inp_dyn = list(filter(lambda x: x is None, node_inp_inits)) #This lambda function filters out elements in node_inp_inits that are None
                 node_out = n.output[0]
                 is_all_constant_inputs = len(node_inp_dyn) == 0
-                ishape = model.get_tensor_shape(n.input[0])
-                is_const_shape = (n.op_type == "Shape") and (ishape is not None)
-                if is_all_constant_inputs or is_const_shape:
+                if is_all_constant_inputs:
                     # Check node validity
                     if (
                         n.op_type == "Quant"
