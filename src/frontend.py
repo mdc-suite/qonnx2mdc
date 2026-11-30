@@ -48,6 +48,13 @@ def frontend(onnx_path = "None", out_dir = None):
 
     new_qonnx_model.cleanup()
 
+    # tensor names end up in C identifiers: replace "/" and "." (e.g. "/conv1/Conv_output_0")
+    # once here, in every place the name is used (node inputs and outputs, initializers, graph io)
+    for name in new_qonnx_model.get_all_tensor_names():
+        clean = name.replace("/", "_").replace(".", "_")
+        if clean != name:
+            new_qonnx_model.rename_tensor(name, clean)
+
     check_model(new_qonnx_model)
 
     # keep the cleaned model with the results, never next to the input model

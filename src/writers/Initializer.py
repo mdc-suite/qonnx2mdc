@@ -74,51 +74,15 @@ class Initializer:
             # return values and shapes of each parameter
             return values
 
-        # return net input name
+        # return net input name: the graph input that is not a parameter, as "_<name>"
+        # (single-input networks; the model is not changed)
         def get_net_input (self):
 
-            net_input = False
-
-            output_list = []
-
-            # for every node in the nodes
-            for node in self.model.graph.node:
-
-                # for every output of each node
-                for j,l in enumerate(node.output):
-
-                    # save the output node name in the list after some reformat
-                    l = l.replace("/","_").replace(".","_")
-                    l = "_{}".format(l)
-                    output_list.append(l)
-
-            # for every node in the nodes
-            for node in self.model.graph.node:
-
-                # for every input of each node
-                for k in range (len(node.input)):
-
-                    # save the input name after some reformat
-                    node.input[k] = node.input[k]. replace("/","_").replace(".","_")
-                    node.input[k] = "_{}".format(node.input[k])
-
-                    # if the input name is not a parameter and it is not in the list of output of each node, then
-                    # it is the net input name
-                    if  node.input[k] not in self.parameters_values.keys() and node.input[k] not in output_list:
-
-                        # some reformat of the name
-                        net_input = node.input[k]
-                        net_input = net_input.replace("/","_").replace(".","_")
-
-                    #every input name receives some reformat
-                    node.input[k] = node.input[k][1:]
-
-            if(net_input == False):
-
-                print("[ERROR IN INITIALIZER] Net Input not found")
-
-            #restituisce l'id dell'input della rete
-            return net_input
+            parameters = {i.name for i in self.model.graph.initializer}
+            inputs = [i.name for i in self.model.graph.input if i.name not in parameters]
+            if not inputs:
+                raise ValueError("the network has no input")
+            return "_" + inputs[0].replace("/", "_").replace(".", "_")
 
         # return net output name
         def get_net_output (self):

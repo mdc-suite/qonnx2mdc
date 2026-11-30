@@ -292,7 +292,35 @@ def test_backend_keeps_the_model():
             [(n.name, n.domain) for n in model.graph.node]
 
 
+def test_tensor_names_with_slashes_and_dots():
+    """PyTorch exports name tensors like "/conv1/Conv_output_0" and "input.1". The Initializer
+    rewrote node inputs (not outputs) to "_conv1_Conv_output_0", so layers lost their links."""
+    from backend import backend
+    from frontend import frontend
+
+    w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
+    y, r = "/conv1/Conv_output_0", "/relu/Relu_output_0"
+    nodes = [helper.make_node("Conv", ["input.1", "conv1.weight", "conv1.bias"], [y], kernel_shape=[3, 3],
+                              pads=[1, 1, 1, 1], name="Conv_0"),
+             helper.make_node("Relu", [y], [r], name="Relu_0"),
+             helper.make_node("MaxPool", [r], ["output"], kernel_shape=[2, 2], strides=[2, 2], name="MaxPool_0")]
+    graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("input.1", TensorProto.FLOAT, [1, 3, 6, 6])],
+                              [helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, 4, 3, 3])],
+                              [numpy_helper.from_array(w.astype(np.float32), "conv1.weight"),
+                               numpy_helper.from_array(np.zeros(4, np.float32), "conv1.bias")],
+                              value_info=[helper.make_tensor_value_info(t, TensorProto.FLOAT, [1, 4, 6, 6]) for t in (y, r)])
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]), model_path)
+        backend(os.path.join(tmp, "out"), frontend(model_path))
+        from test_cal_sizes import port_mismatches
+        assert not port_mismatches(os.path.join(tmp, "out", "example_output"))
+        xdf = open(os.path.join(tmp, "out", "example_output", "CAL", "XDF_file.xdf")).read()
+        assert 'src="pe_Conv_0"' in xdf and 'src="Relu_0"' in xdf, xdf
+
+
 if __name__ == "__main__":
+    test_tensor_names_with_slashes_and_dots()
     test_backend_keeps_the_model()
     test_tcl_writer_cleans_hls_folder_with_subfolders()
     test_type_tag()
