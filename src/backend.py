@@ -13,6 +13,7 @@ from writers import mapping        # ONNX op type -> layer writer class
 from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
+from perf_model import actor_cycles, report
 
 
 
@@ -96,6 +97,12 @@ def backend(path_output = "None", model_qonnx = "None"):
 
 
     write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path)
+
+    # cycles per image of every actor; the slowest one sets the throughput
+    perf = report(actor_cycles(qonnx_model))
+    with open(os.path.join(output_path, "perf_report.txt"), "w") as f:
+        f.write(perf + "\n")
+    print(perf.splitlines()[-1])
 
     generate_SYNTH_files(path_hls)
 
