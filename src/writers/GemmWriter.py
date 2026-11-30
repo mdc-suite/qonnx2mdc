@@ -6,6 +6,7 @@
 
 import re
 import os
+from onnx import helper
 
 from .HLSWriter import HLSWriter, type_tag
 
@@ -20,6 +21,11 @@ class GemmWriter(HLSWriter):
         # recover hyperparameters
         self.gemm_transA = self.gemm_transA()
         self.gemm_transB = self.gemm_transB()
+        # the weights are written as weight[in][out] (transB = 0, or transposed for transB = 1);
+        # transA, alpha and beta are not applied by the actor
+        attrs = {a.name: helper.get_attribute_value(a) for a in node.attribute}
+        if self.gemm_transA or attrs.get("alpha", 1.0) != 1.0 or attrs.get("beta", 1.0) != 1.0:
+            raise NotImplementedError(f"{node.name}: transA, alpha and beta other than 0, 1, 1 are not supported")
         self.pool_mode = 0
         self.types_file = types_file
         self.size_file = size_file
@@ -245,7 +251,8 @@ end"""
         # to fit inside gemm layer
         A, B= self.init.parameters_values[enter_id].shape
         #weight_values = str(self.init.parameters_values[enter_id].reshape((B,A)).tolist())
-        weight_values = str(self.init.parameters_values[enter_id].tolist())
+        weights = self.init.parameters_values[enter_id]
+        weight_values = str((weights.T if self.gemm_transB else weights).tolist())
         print("DEBUG - Weights shape for layer {}: {}".format(self.name, self.init.parameters_values[enter_id].shape))
         weight_values = weight_values.replace("[", "{")
         weight_values = weight_values.replace("]", "}")

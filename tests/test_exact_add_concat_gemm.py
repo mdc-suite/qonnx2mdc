@@ -75,17 +75,24 @@ def build_add_concat(path):
          {"xq": [1, 4, 6, 6], "c0": [1, 4, 6, 6], "a0": [1, 4, 6, 6], "Quant_1_out0": [4, 4, 3, 3]}, path)
 
 
-def build_gemm(path):
+def build_gemm(path, trans_b=False):
+    """MatMul + Add (becomes Gemm_0), or with trans_b a Gemm_0 node with transB = 1 and
+    weights stored as [out, in], like a PyTorch Linear."""
     rng = np.random.default_rng(1)
     w = rng.uniform(-1, 1, (16, 10))
     b = np.round(rng.uniform(-1, 1, 10) * 64) / 64
     nodes = [quant("x", "xq", "s_in", "Quant_0"),
              helper.make_node("Flatten", ["xq"], ["f"], axis=1, name="Flatten_0"),
-             quant("w", "Quant_1_out0", "s_w", "Quant_1"),
-             helper.make_node("MatMul", ["f", "Quant_1_out0"], ["mm"], name="MatMul_0"),
-             helper.make_node("Add", ["mm", "b"], ["o"], name="Add_0")]
-    save(nodes, [("w", w), ("b", b)], ("x", [1, 1, 4, 4]), ("o", [1, 10]),
-         {"xq": [1, 1, 4, 4], "f": [1, 16], "mm": [1, 10], "Quant_1_out0": [16, 10]}, path)
+             quant("w", "Quant_1_out0", "s_w", "Quant_1")]
+    if trans_b:
+        nodes.append(helper.make_node("Gemm", ["f", "Quant_1_out0", "b"], ["o"], transB=1, name="Gemm_0"))
+        save(nodes, [("w", w.T), ("b", b)], ("x", [1, 1, 4, 4]), ("o", [1, 10]),
+             {"xq": [1, 1, 4, 4], "f": [1, 16], "Quant_1_out0": [10, 16]}, path)
+    else:
+        nodes += [helper.make_node("MatMul", ["f", "Quant_1_out0"], ["mm"], name="MatMul_0"),
+                  helper.make_node("Add", ["mm", "b"], ["o"], name="Add_0")]
+        save(nodes, [("w", w), ("b", b)], ("x", [1, 1, 4, 4]), ("o", [1, 10]),
+             {"xq": [1, 1, 4, 4], "f": [1, 16], "mm": [1, 10], "Quant_1_out0": [16, 10]}, path)
     return np.clip(np.round(w * 64), -128, 127) / 64, b
 
 
@@ -117,9 +124,9 @@ def test_add_and_concat_types():
         assert not port_mismatches(out)
 
 
-def test_gemm_exact_accumulator():
+def test_gemm_exact_accumulator(trans_b=False):
     with tempfile.TemporaryDirectory() as tmp:
-        model_path, out, sizes, (w, b) = generate(build_gemm, tmp)
+        model_path, out, sizes, (w, b) = generate(lambda p: build_gemm(p, trans_b), tmp)
         largest = 2.0 ** 3 * np.abs(w).sum(0) + np.abs(b)
         acc_int = int(np.floor(np.log2(largest.max()))) + 2
         assert sizes["Gemm_0"]["OUTPUT"] == [acc_int + 10, acc_int]
@@ -145,7 +152,13 @@ def test_gemm_exact_accumulator():
         assert err < 1e-5, err
 
 
+def test_gemm_trans_b():
+    """transB = 1: the weights must be transposed to the weight[in][out] layout of the actor."""
+    test_gemm_exact_accumulator(trans_b=True)
+
+
 if __name__ == "__main__":
     test_add_and_concat_types()
     test_gemm_exact_accumulator()
+    test_gemm_trans_b()
     print("PASS")
