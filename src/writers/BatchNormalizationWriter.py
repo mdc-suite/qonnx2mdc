@@ -158,15 +158,7 @@ end"""
 """
         #CHW
         #CHW
-        if (len(self.isizes)) == 2 :
-            if self.isizes[1] == 1 or self.isizes[1] == -1:
-                in_d = 1
-                in_w = self.isizes[2]
-                in_h = 1
-            else:
-                in_d,in_h,in_w = self.isizes[1:]
-        else:
-            in_d,in_h,in_w = self.isizes[1:]
+        in_d, in_h, in_w = self.chw(self.isizes)
 
         if (len(self.osizes)) == 2 :
             if self.osizes[1] == 1 or self.osizes[1] == -1:

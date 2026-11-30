@@ -185,7 +185,25 @@ def test_quant_found_by_op_type():
         assert "ACT_r0" in header and "ACT_a0" not in header, header
 
 
+def test_chw_of_shapes():
+    """Writers read (channels, height, width) from a 4D or 2D shape. The 2D branch of four writers
+    read shape[2], an IndexError for an [N, 1] shape, and unpacked two values into three otherwise."""
+    from writers.HLSWriter import HLSWriter
+
+    assert HLSWriter.chw([1, 8, 5, 5]) == (8, 5, 5)
+    assert HLSWriter.chw([1, 10]) == (1, 1, 10)
+    assert HLSWriter.chw([-1, 10]) == (1, 1, 10)
+    assert HLSWriter.chw([10, 1]) == (1, 1, 10)
+    try:
+        HLSWriter.chw([3, 10])
+    except NotImplementedError:
+        pass
+    else:
+        raise AssertionError("a batch of 3 was accepted")
+
+
 if __name__ == "__main__":
+    test_chw_of_shapes()
     test_quant_found_by_op_type()
     test_maxpool_attributes()
     test_quant_right_after_conv_is_refused()

@@ -189,6 +189,18 @@ class HLSWriter():
         # else return None
         return prev if prev else None
 
+    @staticmethod
+    def chw(shape):
+        """(channels, height, width) of a tensor shape: N,C,H,W, or N,F (or F,1), read as 1,1,F."""
+        if len(shape) == 4:
+            return tuple(shape[1:])
+        if len(shape) == 2:
+            if shape[0] in (1, -1):
+                return 1, 1, shape[1]
+            if shape[1] in (1, -1):
+                return 1, 1, shape[0]
+        raise NotImplementedError(f"tensor shape {list(shape)} is not supported")
+
     def get_my_size(self, spec_node = None):
 
         ap_fixed_COEFF_tot = ""
