@@ -116,7 +116,47 @@ def test_quant_right_after_conv_is_refused():
             raise AssertionError("Conv -> Quant was generated")
 
 
+def save_conv_relu_pool(path, **pool_attrs):
+    """Conv_0 -> Relu_0 -> MaxPool_0 (kernel 2, other attributes given), 6x6 input."""
+    w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
+    out = 6 + sum(pool_attrs.get("pads", [0, 0, 0, 0])[::2]) - 2
+    out = out // pool_attrs.get("strides", [1, 1])[0] + 1
+    nodes = [helper.make_node("Conv", ["x", "w", "b"], ["y"], kernel_shape=[3, 3], pads=[1, 1, 1, 1], name="Conv_0"),
+             helper.make_node("Relu", ["y"], ["r"], name="Relu_0"),
+             helper.make_node("MaxPool", ["r"], ["o"], kernel_shape=[2, 2], name="MaxPool_0", **pool_attrs)]
+    graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 6, 6])],
+                              [helper.make_tensor_value_info("o", TensorProto.FLOAT, [1, 4, out, out])],
+                              [numpy_helper.from_array(w.astype(np.float32), "w"),
+                               numpy_helper.from_array(np.zeros(4, np.float32), "b")],
+                              value_info=[helper.make_tensor_value_info(t, TensorProto.FLOAT, [1, 4, 6, 6])
+                                          for t in ("y", "r")])
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]), path)
+
+
+def test_maxpool_attributes():
+    """No strides attribute means stride 1 (ONNX default); the writer used stride 0, which never
+    moves the window. Pads are refused: the window loop does not pad."""
+    from backend import backend
+    from frontend import frontend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        save_conv_relu_pool(model_path)
+        backend(os.path.join(tmp, "out"), frontend(model_path))
+        sizes = open(os.path.join(tmp, "out", "example_output", "Cpp", "MaxPool_0", "layer_sizes_MaxPool_0.h")).read()
+        assert "#define stride_h_m0 1" in sizes and "#define stride_w_m0 1" in sizes, sizes
+
+        save_conv_relu_pool(model_path, strides=[2, 2], pads=[1, 1, 1, 1])
+        try:
+            backend(os.path.join(tmp, "out2"), frontend(model_path))
+        except NotImplementedError as e:
+            assert "MaxPool_0" in str(e), e
+        else:
+            raise AssertionError("MaxPool with pads was generated")
+
+
 if __name__ == "__main__":
+    test_maxpool_attributes()
     test_quant_right_after_conv_is_refused()
     test_relu_as_last_node()
     test_unsupported_op_is_refused()

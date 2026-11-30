@@ -19,18 +19,19 @@ class MaxPoolWriter(HLSWriter):
         # recover data from reader node
         self.recover_data_from_reader(node, model, init, json_file)
 
-        stride = [0,0]
-        kernel_shape = [0,0]
-        pads = [0,0,0,0]
+        # ONNX defaults (kernel_shape is required)
+        stride = [1, 1]
+        pads = [0, 0, 0, 0]
+        attrs = {attr.name: helper.get_attribute_value(attr) for attr in node.attribute}
+        kernel_shape = attrs["kernel_shape"]
+        stride = attrs.get("strides", stride)
+        pads = attrs.get("pads", pads)
 
-
-        for attr in node.attribute:
-            if attr.name == "pads":
-                pads = helper.get_attribute_value(attr)
-            elif attr.name == "strides":
-                stride = helper.get_attribute_value(attr)
-            elif attr.name == "kernel_shape":
-                kernel_shape = helper.get_attribute_value(attr)
+        # the window loop has no padding (a zero pad would also be wrong for a max of negative
+        # values), no dilation and floor rounding of the output size
+        if any(pads) or attrs.get("ceil_mode", 0) or any(d != 1 for d in attrs.get("dilations", [1, 1])) \
+                or attrs.get("auto_pad", b"NOTSET") not in (b"NOTSET", b"VALID"):
+            raise NotImplementedError(f"{node.name}: pads, ceil_mode, dilations and auto_pad are not supported")
             
             
 
