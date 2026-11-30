@@ -2,43 +2,41 @@
 # Licensed under BSD 3-Clause License (see LICENSE)
 # Authors: Federico Manca (<name>.<surname>@unica.it)
 
-import numpy as np
-import qonnx.core.onnx_exec as oxe
-from onnx import TensorProto, helper
-from qonnx.core.modelwrapper import ModelWrapper as mw
 from qonnx.transformation.base import Transformation
 
 
+def bypass_node(model, node, keep_input_shape=True):
+    """Remove a node with one data input that does not change the values (Identity, Flatten,
+    Squeeze, Unsqueeze): every reader of its output reads its input instead, at the same port.
+    If its output is a network output, the node before it writes that output directly.
+    The remaining tensor gets the shape of the node input (or output, if keep_input_shape is False)."""
+    src, dst = node.input[0], node.output[0]
+    shape = model.get_tensor_shape(src if keep_input_shape else dst)
+    if dst in [o.name for o in model.graph.output]:
+        producer = model.find_producer(src)
+        if producer is None:
+            raise ValueError(f"{node.name} connects the network input to the network output")
+        for consumer in model.find_consumers(src) or []:      # other readers follow the rename
+            for i, name in enumerate(consumer.input):
+                if name == src and consumer is not node:
+                    consumer.input[i] = dst
+        producer.output[list(producer.output).index(src)] = dst
+        kept = dst
+    else:
+        for consumer in model.find_consumers(dst) or []:
+            for i, name in enumerate(consumer.input):
+                if name == dst:
+                    consumer.input[i] = src
+        kept = src
+    model.graph.node.remove(node)
+    if shape is not None:
+        model.set_tensor_shape(kept, shape)
 
 
 class RemoveIdentityOperations(Transformation):
-    
+
     def apply(self, model):
-        wrap = mw(model)
-        net_input = wrap.graph.input[0].name
-        
-        # Create a copy of the list of nodes
-        nodes = list(wrap.graph.node)
-        
-        for node in nodes:
+        for node in list(model.graph.node):
             if node.op_type == "Identity":
-                # Get direct successors and predecessors
-                successors = wrap.find_direct_successors(node)
-                predecessors = wrap.find_direct_predecessors(node)
-                
-                input_name = predecessors[0].output[0] if predecessors else net_input
-                input_to_eliminate = successors[0].input[0] if successors else None
-                
-                if successors:
-                    # Modify the successor node's input connections
-                    if input_to_eliminate in successors[0].input:
-                        successors[0].input.remove(input_to_eliminate)
-                        successors[0].input.insert(0, input_name)
-                else:
-                    print("last node")
-                    predecessors[0].output[0] = wrap.graph.output[0].name
-                
-                # Remove the Reshape node
-                wrap.graph.node.remove(node)
-                
+                bypass_node(model, node)
         return model, False
