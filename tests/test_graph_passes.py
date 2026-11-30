@@ -115,7 +115,24 @@ def test_reshape_on_second_port():
     assert same_output(model, after)
 
 
+def test_set4d_maxpool_shape():
+    """MaxPool 2x2, stride 2, pads 1 on a 6x6 input: (6 + 2 - 2) // 2 + 1 = 4 (pads were ignored: 3).
+    A second MaxPool with no strides attribute (stride 1): 4 - 2 + 1 = 3 (was skipped)."""
+    from transformations.set_4d_shape import Set4D
+
+    nodes = [helper.make_node("MaxPool", ["x"], ["p"], kernel_shape=[2, 2], strides=[2, 2], pads=[1, 1, 1, 1],
+                              name="MaxPool_0"),
+             helper.make_node("MaxPool", ["p"], ["o"], kernel_shape=[2, 2], name="MaxPool_1")]
+    after = make_model(nodes, {}, (1, 2, 3, 3), in_shape=(1, 2, 6, 6))
+    after.set_tensor_shape("p", [1, 2, 6, 6])            # wrong on purpose: Set4D must recompute both
+    after.set_tensor_shape("o", [1, 2, 6, 6])
+    after = after.transform(Set4D())
+    assert after.get_tensor_shape("p") == [1, 2, 4, 4], after.get_tensor_shape("p")
+    assert after.get_tensor_shape("o") == [1, 2, 3, 3], after.get_tensor_shape("o")
+
+
 if __name__ == "__main__":
+    test_set4d_maxpool_shape()
     test_reshape_on_second_port()
     test_fold_two_conv_bias_adds()
     test_matmul_add_to_gemm()
