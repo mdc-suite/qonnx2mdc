@@ -215,21 +215,22 @@ end"""
         name_file = name_file.replace("AAA", self.name)
         
 
-        # Write to the file with ap_fixed<32, 16, AP_RND_CONV, AP_SAT>
+        # values in this layer's output type; names carry the layer tag, so two Sigmoids do not clash
+        tag = type_tag(self.name)
         with open(os.path.join(path, name_file), "w") as new_file:
             new_file.write(f"#ifndef {self.name}_Table \n")
             new_file.write(f"#define {self.name}_Table \n")
-            new_file.write(f"#define TABLE_SIZE {table_size} \n")
+            new_file.write(f"#define TABLE_SIZE_{tag} {table_size} \n")
             new_file.write("#include <ap_fixed.h>\n\n")
             new_file.write(f"#include \"my_types_{self.name}.h\" \n\n")
-            new_file.write("const ACT_s0 sigmoid_table[] = {")
+            new_file.write(f"const ACT_{tag} sigmoid_table[] = {{")
             
             # entry i is sigmoid(-16 + i/32): the table covers [-16, 16) in steps of 1/32,
             # the range the index computation in the .cpp assumes
             for i in range(table_size):
                 x_value = 32.0 * (i - table_size / 2.0) / table_size
                 sigmoid_value = 1 / (1 + math.exp(-x_value))
-                new_file.write(f" ACT_s0({sigmoid_value:.6f})")
+                new_file.write(f" ACT_{tag}({sigmoid_value:.6f})")
                 
                 if i < table_size - 1:
                     new_file.write(",")
@@ -243,81 +244,11 @@ end"""
     #generate X.ccp file
     def generate_sigmoid_ccp_HLS(self,path):
 
-        #WE ARE STILL LOOKING FOR A WAY TO IMPLEMENT THE SIGMOID FUNCTION: FOR NOW, WE MAKE IT DO NOTHING
-
-        do_nothing = False
-        lut_or_discrete = False
-
         # the index is computed in fixed point (no double arithmetic, which costs DSPs):
         # round((v + 16) * 32) picks the nearest table entry, inputs outside [-16, 16) clamp
         # to the first or last entry, where the sigmoid is 0 or 1 within 1.2e-7
 
-        if do_nothing:
-            content_file = \
-"""
-
-#include <hls_stream.h>
-#include "AAA_table.h"
-#include "ap_fixed.h"
-#include "hls_math.h"
-#include "my_types_AAA.h"
-#include "layer_sizes_AAA.h"
-#include "AAA.h"
-using namespace hls;
-
-void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
-#pragma HLS INTERFACE ap_ctrl_none port=return
-	ITER i;
-	ACT_BBB v;
-    ACT_CCC result;
-	for(i=0; i<in_s_CCC; i++){
-					input_0.read(v);
-					result = (ACT_s0)v;
-					output_0.write(result);
-			}
-}
-"""
-
-        elif lut_or_discrete:
-
-            content_file = \
-"""
-
-#include <hls_stream.h>
-#include "AAA_table.h"
-#include "ap_fixed.h"
-#include "hls_math.h"
-#include "my_types_AAA.h"
-#include "layer_sizes_AAA.h"
-#include "AAA.h"
-using namespace hls;
-
-void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
-#pragma HLS INTERFACE ap_ctrl_none port=return
-	ITER i;
-	ACT_BBB v;
-    ACT_CCC result;
-	for(i=0; i<in_s_CCC; i++){
-					input_0.read(v);
-					if (v <= -8) {
-						result =  ACT_CCC(0.0);
-						} else if (v > -8 && v <= -2) {
-							result =  ACT_CCC(0.01511) * v + ACT_CCC(0.09783);
-						} else if (v > -2 && v <= 2) {
-							result =  ACT_CCC(0.21619) * v + ACT_CCC(0.5);
-						} else if (v > 2 && v <= 8) {
-							result = ACT_CCC(0.01511) * v + ACT_CCC(0.90217);
-						} else {
-							result = ACT_CCC(1.0);
-						}
-					output_0.write(result);
-			}
-}
-"""
-
-        else:
-
-            content_file = \
+        content_file = \
 """
 #include <hls_stream.h>
 #include "AAA_table.h"
@@ -339,12 +270,12 @@ void AAA(stream<ACT_BBB> &input_0, stream <ACT_CCC> &output_0){
                 if (v < -16) {
                     index = 0;
                 } else if (v >= 16) {
-                    index = TABLE_SIZE - 1;
+                    index = TABLE_SIZE_CCC - 1;
                 } else {
                     // v in [-16, 16): t = v + 16 + 1/64 in (0, 32.02), 14 fractional bits
                     ap_fixed<21, 7> t = (ap_fixed<21, 7>)v + (ap_fixed<21, 7>)(16.0 + 1.0 / 64);
                     index = (int)(t * 32);
-                    if (index >= TABLE_SIZE) index = TABLE_SIZE - 1;
+                    if (index >= TABLE_SIZE_CCC) index = TABLE_SIZE_CCC - 1;
                 }
                 // Retrieve and return the sigmoid value from the lookup table
                 result = (ACT_CCC)sigmoid_table[index];
