@@ -493,8 +493,8 @@ void rotate_AAA(ACT_mac* out_val, ITER step);
  
 void pe_AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0, stream <WEIGHT_ITEM_BBB> &weight_AAA_r, stream <KERN_ITEM_BBB> &bias_AAA_r){
 	#pragma HLS INTERFACE ap_ctrl_none port=return
-    #pragma HLS DATA_PACK variable=weight_AAA_r
-    #pragma HLS DATA_PACK variable=bias_AAA_r
+    #pragma HLS aggregate variable=weight_AAA_r
+    #pragma HLS aggregate variable=bias_AAA_r
 	
 	ITER pout;
 	ITER hout;
@@ -850,7 +850,7 @@ using namespace hls;
 
  
 void weight_AAA(stream <WEIGHT_ITEM_BBB> &weight_AAA_r){
-#pragma HLS DATA_PACK variable=weight_AAA_r
+#pragma HLS aggregate variable=weight_AAA_r
 #pragma HLS INTERFACE ap_ctrl_none port=return
 	
 	ITER pout;
@@ -941,7 +941,7 @@ using namespace hls;
 
  
 void bias_AAA(stream <KERN_ITEM_BBB> &bias_AAA_r){
-#pragma HLS DATA_PACK variable=bias_AAA_r
+#pragma HLS aggregate variable=bias_AAA_r
 #pragma HLS INTERFACE ap_ctrl_none port=return
 	
 	ITER pout;
