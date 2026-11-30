@@ -13,7 +13,7 @@ from qonnx.transformation.quant_constant_folding import FoldTransposeIntoQuantIn
 from qonnx.transformation.remove import remove_node_and_rewire
 from qonnx.core.datatype import FixedPointType
 from math import ceil, log2
-from transformations.inttofixed_quant import fixed_point_type
+from transformations.inttofixed_quant import quant_type
 
 class FoldQuantWeights(Transformation):
     """Merges Quant nodes, which are used as weights into the initializer
@@ -100,9 +100,7 @@ class FoldQuantWeights(Transformation):
                         # Move the scale factor behind the next operator
                         scale = model.get_initializer(n.input[1])
                         q_inst = getCustomOp(n)
-                        signed = n.op_type == "BipolarQuant" or q_inst.get_nodeattr("signed")
-                        ap_fixed_type, fract_width = fixed_point_type(
-                            scale, model.get_initializer(n.input[3]), signed)
+                        ap_fixed_type, fract_width = quant_type(model, n)
 
                         # put the Brevitas value q * scale (q_node_output) on the 2^-fract_width
                         # grid; reusing the code q with the new step would rescale every weight
