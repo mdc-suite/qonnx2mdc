@@ -5,9 +5,18 @@
 # Stefano Esposito
 
 import os
+import numpy as np
 
 from .HLSWriter import HLSWriter, type_tag
 
+
+
+def float_to_fixed(value, total_bits=32, frac_bits=16):
+    """Round to the 2^-frac_bits grid and saturate to a signed total_bits range, like
+    ap_fixed<total_bits, total_bits - frac_bits, AP_RND_CONV, AP_SAT> (no int32 wrap-around)."""
+    scale = 2.0 ** frac_bits
+    limit = 2.0 ** (total_bits - 1)
+    return np.clip(np.round(np.asarray(value, dtype=np.float64) * scale), -limit, limit - 1) / scale
 
 
 class BatchNormalizationWriter(HLSWriter):
@@ -238,11 +247,6 @@ void AAA(stream< ACT_CCC > &input_0, stream <ACT_BBB> &output_0);
     def generate_parameters_h_HLS(self, path):
 
         import numpy as np
-
-        def float_to_fixed(value, total_bits=32, frac_bits=16):
-                    scale = 2 ** frac_bits
-                    fixed_value = np.round(value * scale).astype(np.int32)
-                    return fixed_value / scale
 
         def to_define(macro, values):
             values = str(float_to_fixed(values).tolist()).replace("[", "{").replace("]", "}")
