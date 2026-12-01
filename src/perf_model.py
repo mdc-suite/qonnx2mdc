@@ -188,6 +188,8 @@ def par_widths(model, node):
         # a grouped Conv computes its groups one after the other: S divides the input channels of a group
         ci //= _attrs(node).get("group", 1) if op == "Conv" else 1
         return [(s, p) for s in _divisors(ci) for p in _divisors(max_lanes(model, node))]
+    if op == "Sigmoid":
+        return [(1, 0)]     # shortcut: the Sigmoid table is read once per cycle; widen it if a model needs it
     return [(s, s if op == "Conv" else 0) for s in _divisors(ci)]
 
 

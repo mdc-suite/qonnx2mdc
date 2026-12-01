@@ -101,6 +101,9 @@ end"""
 #-----------------------------------------------------
 # METHODS FOR GENERATING HLS FILES
 
+    def simd_expr(self, out_type, values):
+        return f"{values[0]} > 0 ? ({out_type}) {values[0]} : ({out_type}) 0"
+
     # generate HLS files
     def write_HLS(self, path):
 

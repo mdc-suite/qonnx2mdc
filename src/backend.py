@@ -18,7 +18,7 @@ from perf_model import (CLOCK_MHZ, actor_cycles, choose_lanes, choose_parallel, 
 
 
 
-def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock_mhz = CLOCK_MHZ):
+def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock_mhz = CLOCK_MHZ, simd = None):
 
     if path_output:
         # Specify the output path
@@ -97,7 +97,7 @@ def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock
         json_data = json.load(json_file)
 
 
-    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path, clock_mhz)
+    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path, clock_mhz, simd)
 
     # cycles per image of every actor; the slowest one sets the throughput. The lanes chosen for the
     # period (target_fps, else the slowest actor) are a report only: the generated pes are not folded yet.
@@ -119,7 +119,9 @@ def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock
     generate_SYNTH_files(path_hls)
 
 
-def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output_path, clock_mhz=CLOCK_MHZ):
+def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output_path, clock_mhz=CLOCK_MHZ,
+                         simd=None):
+    """`simd`: {node name: S values per stream word} for the actors written with S > 1 (default 1)."""
     # Load the ONNX model
     
     
@@ -158,6 +160,7 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
         Writer = writer_function(node, onnx_model, init, json_file, types_file, size_file)
         Writer.write_CAL(path_cal)
         Writer.write_HLS(path_writers_cpp)
+        Writer.apply_simd(path_cal, path_writers_cpp, (simd or {}).get(node.name, 1))
         writer_list.append(Writer)
 
          

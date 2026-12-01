@@ -117,6 +117,17 @@ end"""
 # METHODS FOR GENERATING HLS FILES
 
     # write HLS files
+    def simd_prelude(self, s):
+        t = type_tag(self.name)
+        return f"""	const COEFF_{t} scale[in_s_d_{t}] = SCALE_{self.name};
+	const COEFF_{t} shift[in_s_d_{t}] = SHIFT_{self.name};
+#pragma HLS ARRAY_PARTITION variable=scale cyclic factor={s}
+#pragma HLS ARRAY_PARTITION variable=shift cyclic factor={s}
+"""
+
+    def simd_expr(self, out_type, values):
+        return f"(COEFF_{type_tag(self.name)}){values[0]} * scale[c] + shift[c]"
+
     def write_HLS(self, path):
 
         self.generate_layer_sizes_h_HLS(path)

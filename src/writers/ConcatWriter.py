@@ -13,6 +13,31 @@ from .AddWriter import AddWriter
 # the channels of input_0, then those of input_1, ... Sources, ports, CAL and types as in Add.
 class ConcatWriter(AddWriter):
 
+    def simd_body(self, s, ins, out_type, word):
+        """Per pixel, the words of each input in turn, each lane cast to the output type. One flat loop
+        over all the words of a pixel, so the pipeline does not drain between inputs."""
+        bounds, branches = [], []
+        for i, (t, port) in enumerate(ins):
+            bounds.append(f"in_s_d_{self.tag}_{i} / {s}")
+            cond = "if" if i == 0 else "} else if" if i < len(ins) - 1 else "} else"
+            test = f" (k < {' + '.join(bounds)})" if i < len(ins) - 1 else ""
+            branches.append(f"""			{cond}{test} {{
+				{word(t)} w = {port}.read();
+				for (int l = 0; l < {s}; l++) {{
+#pragma HLS UNROLL
+					set_lane<{out_type}, {s}>(wo, l, ({out_type})get_lane<{t}, {s}>(w, l));
+				}}
+""")
+        return f"""	for (int p = 0; p < out_s_h_{self.tag} * out_s_w_{self.tag}; p++) {{
+		for (int k = 0; k < {' + '.join(bounds)}; k++) {{
+#pragma HLS PIPELINE II=1
+			{word(out_type)} wo;
+{''.join(branches)}			}}
+			output_0.write(wo);
+		}}
+	}}
+"""
+
     def write_HLS(self, path):
 
         self.generate_layer_sizes_h_HLS(path)

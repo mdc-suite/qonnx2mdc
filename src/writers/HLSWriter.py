@@ -4,7 +4,11 @@
 # Francesco Ratto, Federico Manca (<name>.<surname>@unica.it)
 # Stefano Esposito
 
+import os
 import re
+import shutil
+
+STREAM_WORD_H = os.path.join(os.path.dirname(__file__), "..", "templates", "stream_width_convert.h")
 
 
 def type_tag(layer_name):
@@ -19,6 +23,77 @@ def type_tag(layer_name):
 
 
 class HLSWriter():
+
+    # ---- S values per stream word (planned parallel design, step 3c) ----
+    # An actor written for S = 1 is rewritten by apply_simd: each stream word carries S consecutive
+    # channels of one pixel (lane 0 in the low bits), the S lanes are computed in parallel, and every
+    # CAL port is S times wider. S divides the channels, so no padding is needed. Writers that support
+    # it define simd_expr (an element-wise actor) or override simd_body.
+
+    def simd_expr(self, out_type, values):
+        """C++ expression of one output lane from the input lanes `values` (channel index `c`)."""
+        raise NotImplementedError(f"{self.name}: {self.node.op_type} has no S > 1 version")
+
+    def simd_prelude(self, s):
+        """Declarations before the loops (e.g. per-channel constants), at S values per word."""
+        return ""
+
+    def simd_body(self, s, ins, out_type, word):
+        """Loops of an element-wise actor: per pixel, C/S words, S lanes each."""
+        c, h, w = self.model.get_tensor_shape(self.node.output[0])[1:]
+        reads = "".join(f"\t\t\t{word(t)} w{i} = {p}.read();\n" for i, (t, p) in enumerate(ins))
+        lanes = "".join(f"\t\t\t\t{t} v{i} = get_lane<{t}, {s}>(w{i}, l);\n" for i, (t, _) in enumerate(ins))
+        expr = self.simd_expr(out_type, [f"v{i}" for i in range(len(ins))])
+        return f"""	for (int p = 0; p < {h * w}; p++) {{
+		for (int cw = 0; cw < {c // s}; cw++) {{
+#pragma HLS PIPELINE II=1
+{reads}			{word(out_type)} wo;
+			for (int l = 0; l < {s}; l++) {{
+#pragma HLS UNROLL
+				const int c = cw * {s} + l;
+{lanes}				set_lane<{out_type}, {s}>(wo, l, ({out_type})({expr}));
+			}}
+			output_0.write(wo);
+		}}
+	}}
+"""
+
+    def apply_simd(self, path_cal, path_cpp, s):
+        """Rewrite the S = 1 files of this actor for S values per stream word."""
+        if s == 1:
+            return
+        if self.node.op_type not in ("Relu", "BatchNormalization", "Add", "Concat", "GlobalAveragePool"):
+            raise NotImplementedError(f"{self.name}: {self.node.op_type} has no S > 1 version yet")
+        n = self.name
+        h_path, cpp_path = os.path.join(path_cpp, n + ".h"), os.path.join(path_cpp, n + ".cpp")
+        header = open(h_path).read()
+        args = re.search(r"void\s+" + n + r"\s*\((.*?)\)\s*;", header, re.S).group(1)
+        ports = re.findall(r"stream\s*<\s*(\w+)\s*>\s*&\s*(\w+)", args)
+        word = lambda t: f"WORD{s}_{t}"
+        new_args = ", ".join(f"stream<{word(t)}> &{p}" for t, p in ports)
+        open(h_path, "w").write(header.replace(args, new_args))
+
+        types_path = os.path.join(path_cpp, f"my_types_{n}.h")
+        types = open(types_path).read()
+        words = "".join(f"    typedef ap_uint<{s} * {t}::width> {word(t)};\n" for t in dict.fromkeys(t for t, _ in ports))
+        i = types.rindex("#endif")
+        open(types_path, "w").write(types[:i] + "    #include <ap_int.h>\n" + words + types[i:])
+
+        shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
+        includes = "".join(l + "\n" for l in open(cpp_path).read().splitlines() if l.startswith("#include"))
+        ins = [(t, p) for t, p in ports if p.startswith("input_")]
+        out_type = next(t for t, p in ports if p == "output_0")
+        open(cpp_path, "w").write(f"""{includes}#include "stream_width_convert.h"
+using namespace hls;
+
+// {s} values per stream word
+void {n}({new_args}) {{
+#pragma HLS INTERFACE ap_ctrl_none port=return
+{self.simd_prelude(s)}{self.simd_body(s, ins, out_type, word)}}}
+""")
+        cal_path = os.path.join(path_cal, n + ".cal")
+        cal = open(cal_path).read()
+        open(cal_path, "w").write(re.sub(r"int\(size=(\d+)\)", lambda m: f"int(size={int(m.group(1)) * s})", cal))
 
     def __init__(self, node, model, init, json_file):
 

@@ -69,6 +69,9 @@ end""".format(self.name, inputs, out_bits)
 # -----------------------------------------------------
 # METHODS FOR GENERATING HLS FILES
 
+    def simd_expr(self, out_type, values):
+        return " + ".join(f"(ACT_mac){v}" for v in values)
+
     def write_HLS(self, path):
 
         self.generate_layer_sizes_h_HLS(path)

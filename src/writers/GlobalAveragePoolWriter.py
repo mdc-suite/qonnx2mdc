@@ -96,6 +96,39 @@ end"""
             new_file.write(content_file)
 
     # write a CAL file for the line buffer of the layer
+    def simd_body(self, s, ins, out_type, word):
+        """Sums of S channels per word, then C/S output words; the same arithmetic as at S = 1."""
+        t, port = ins[0]
+        g = type_tag(self.name)
+        return f"""	ACT_mac sum[out_s_d_{g}];
+#pragma HLS ARRAY_PARTITION dim=1 type=complete variable=sum
+	// 23 fractional bits: the error of the rounded 1/(H*W) stays far below one output step
+	const ap_ufixed<24, 1, AP_RND> recip = 1.0 / (in_s_h_{g} * in_s_w_{g});
+	for (int c = 0; c < out_s_d_{g}; c++) {{
+#pragma HLS UNROLL
+		sum[c] = 0;
+	}}
+	for (int p = 0; p < in_s_h_{g} * in_s_w_{g}; p++) {{
+		for (int cw = 0; cw < in_s_d_{g} / {s}; cw++) {{
+#pragma HLS PIPELINE II=1
+			{word(t)} w = {port}.read();
+			for (int l = 0; l < {s}; l++) {{
+#pragma HLS UNROLL
+				sum[cw * {s} + l] = sum[cw * {s} + l] + get_lane<{t}, {s}>(w, l);
+			}}
+		}}
+	}}
+	for (int cw = 0; cw < out_s_d_{g} / {s}; cw++) {{
+#pragma HLS PIPELINE II=1
+		{word(out_type)} wo;
+		for (int l = 0; l < {s}; l++) {{
+#pragma HLS UNROLL
+			set_lane<{out_type}, {s}>(wo, l, ({out_type})(sum[cw * {s} + l] * recip));
+		}}
+		output_0.write(wo);
+	}}
+"""
+
     def write_HLS(self, path):
 
         self.generate_layer_sizes_h_HLS(path)
