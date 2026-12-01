@@ -150,6 +150,43 @@ def choose_lanes(model, period=None):
     return lanes
 
 
+def skip_fifo_depths(model, default=64):
+    """FIFO depth of the skip input of every Add whose other input comes from a branch of the
+    same tensor (a residual): {(add name, skip tensor name): depth}.
+
+    While the branch fills its line buffers, the skip FIFO holds the skip tensor. Bound, in pixels
+    of the skip tensor: K_h full padded rows per line buffer with K_h > 1 on the branch, plus one
+    pixel per actor. Times its channels, rounded up to a power of two (fifo_gen needs one), at least
+    `default` (the MDC default).
+    """
+    producer = {o: n for n in model.graph.node for o in n.output}
+    consumers = {}
+    for n in model.graph.node:
+        for t in n.input:
+            consumers[t] = consumers.get(t, 0) + 1
+    depths = {}
+    for add in (n for n in model.graph.node if n.op_type == "Add"):
+        for i, skip in enumerate(add.input):
+            other = add.input[1 - i] if len(add.input) == 2 else None
+            if other is None or consumers.get(skip, 0) < 2:
+                continue
+            pixels, t = 0, other
+            while t != skip and t in producer:
+                node = producer[t]
+                if node.op_type in ("Conv", "MaxPool") and _attrs(node)["kernel_shape"][0] > 1:
+                    _, h, w = _shape(model, node.input[0])
+                    kh = _attrs(node)["kernel_shape"][0]
+                    pads = _attrs(node).get("pads", [0, 0, 0, 0])
+                    pixels += kh * (w + pads[1] + pads[3])
+                pixels += 1
+                t = node.input[0]
+            if t != skip:
+                continue  # the other input does not branch from the skip tensor
+            values = pixels * _shape(model, skip)[0]
+            depths[(add.name, skip)] = max(default, 1 << (values - 1).bit_length())
+    return depths
+
+
 def report(rows, clock_mhz=CLOCK_MHZ):
     """Table of the actors, slowest first, and the throughput the slowest one allows."""
     rows = sorted(rows, key=lambda r: -r["cycles"])

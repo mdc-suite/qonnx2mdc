@@ -11,10 +11,12 @@ import os
 
 class XDFWriter():
 
-    def __init__(self, writer_node_list, path):
+    def __init__(self, writer_node_list, path, buffer_sizes=None):
 
         self.node_list = writer_node_list
         self.path = path
+        # {(dst actor, input tensor name): FIFO depth}, written as the MDC bufferSize attribute of the connection
+        self.buffer_sizes = buffer_sizes or {}
 
         # recover data from reader node
         self.mapping_names_to_ids()
@@ -348,6 +350,20 @@ class XDFWriter():
             src_port = src_port 
 
         connections += template.format(dst, dst_port, src, src_port)
+
+        for (dst, tensor), depth in self.buffer_sizes.items():
+            # the port of that tensor (the writers prefix the names with _ and replace / and .)
+            writer_node = next(n for n in self.node_list if n.name == dst)
+            tensor = "_" + tensor.replace("/", "_").replace(".", "_")
+            dst_port = next(k for k, v in writer_node.map_of_in_elements.items() if v == tensor)
+            head = '<Connection dst="{}" dst-port="{}" '.format(dst, dst_port)
+            start = connections.index(head)
+            end = connections.index("/>", start)
+            connections = connections[:end] + """>
+        <Attribute kind="Value" name="bufferSize">
+            <Expr kind="Literal" literal-kind="Integer" value="{}"/>
+        </Attribute>
+    </Connection>""".format(depth) + connections[end + 2:]
 
         # return connections
         return connections

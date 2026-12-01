@@ -13,7 +13,7 @@ from writers import mapping        # ONNX op type -> layer writer class
 from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
-from perf_model import CLOCK_MHZ, actor_cycles, choose_lanes, report
+from perf_model import CLOCK_MHZ, actor_cycles, choose_lanes, report, skip_fifo_depths
 
 
 
@@ -155,7 +155,7 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
 
          
 
-    XDFWriter_ = XDFWriter(writer_list, path_cal)
+    XDFWriter_ = XDFWriter(writer_list, path_cal, skip_fifo_depths(onnx_model))
 
     TCLWriter_ = TCLWriter(writer_list, output_path)
 
