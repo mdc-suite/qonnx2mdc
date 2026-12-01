@@ -14,6 +14,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('path1', type=str, help='Path for onnxmodel')
     parser.add_argument('path2', type=str, help='Path for results')
+    parser.add_argument('--target-fps', type=float, default=None,
+                        help='images per second the folded pes must reach (default: the slowest actor)')
     args = parser.parse_args()
 
     path1 = args.path1
@@ -24,7 +26,7 @@ def main():
     model = frontend(path1, path2)
 
     print("------------ Backend -----------")
-    backend(path2, model)
+    backend(path2, model, args.target_fps)
 
 if __name__ == "__main__":
     main()

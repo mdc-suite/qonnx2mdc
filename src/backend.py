@@ -13,11 +13,11 @@ from writers import mapping        # ONNX op type -> layer writer class
 from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
-from perf_model import actor_cycles, report
+from perf_model import CLOCK_MHZ, actor_cycles, choose_lanes, report
 
 
 
-def backend(path_output = "None", model_qonnx = "None"):
+def backend(path_output = "None", model_qonnx = "None", target_fps = None):
 
     if path_output:
         # Specify the output path
@@ -98,11 +98,16 @@ def backend(path_output = "None", model_qonnx = "None"):
 
     write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path)
 
-    # cycles per image of every actor; the slowest one sets the throughput
-    perf = report(actor_cycles(qonnx_model))
+    # cycles per image of every actor; the slowest one sets the throughput. The lanes chosen for the
+    # period (target_fps, else the slowest actor) are a report only: the generated pes are not folded yet.
+    unrolled = report(actor_cycles(qonnx_model))
+    lanes = choose_lanes(qonnx_model, int(CLOCK_MHZ * 1e6 / target_fps) if target_fps else None)
+    folded = report(actor_cycles(qonnx_model, lanes))
     with open(os.path.join(output_path, "perf_report.txt"), "w") as f:
-        f.write(perf + "\n")
-    print(perf.splitlines()[-1])
+        f.write("fully unrolled pes (generated code):\n" + unrolled
+                + "\n\nfolded pes (lanes chosen for the period, not generated yet):\n" + folded + "\n")
+    print("unrolled: " + unrolled.splitlines()[-1])
+    print("folded:   " + folded.splitlines()[-1])
 
     generate_SYNTH_files(path_hls)
 

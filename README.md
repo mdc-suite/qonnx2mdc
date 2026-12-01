@@ -69,6 +69,7 @@ Output tree:
 ```
 /path/to/output_dir/example_output[_<timestamp>]/
 ├── json.json           # per-layer fixed-point precision
+├── perf_report.txt     # cycles per image of every actor (see "Performance report")
 ├── CAL/                # CAL actors + XDF_file.xdf
 ├── Cpp/                # one folder per layer, my_types.h, my_sizes.h,
 │                       # Testbench_vitis_hls.cpp, TCL_file.tcl
@@ -76,6 +77,33 @@ Output tree:
 ```
 
 If `example_output` already exists, a new folder with a timestamp suffix is created.
+
+### Performance report
+
+The generated network is a dataflow pipeline: it processes one image every `period` cycles, where
+`period` is the number of cycles per image of its slowest actor. `perf_report.txt` lists every actor
+with its cycles per image, its multiply-accumulates (MACs) per image, its lanes (output channels
+computed in parallel) and its multipliers, slowest first, and ends with the throughput at the 100 MHz
+clock of the generated TCL script and the total multipliers. When a pe has at most 64 window reads
+and 64 outputs per pixel, Vitis HLS unrolls the whole window, so it builds window x lanes
+multipliers; the report counts them. The
+counts come from the loop trip counts of the generated code (`src/perf_model.py`), checked against
+Vitis HLS csynth reports and Verilog co-simulations.
+
+The report has two tables:
+
+- **fully unrolled pes**: the generated code. Every Conv pe computes all `Co/group` outputs of an
+  input value in parallel, and the Gemm all its outputs.
+- **folded pes**: for each Conv and Gemm pe, the lanes (a divisor of `Co/group`) with the fewest
+  multipliers that keep it within the period. Only a report for now: the generated pes are not
+  folded yet.
+
+The period defaults to the slowest actor with every pe unrolled, so folding keeps the throughput.
+To fold further, give a lower target throughput:
+
+```bash
+python qonnx2mdc.py /path/to/model.onnx /path/to/output_dir --target-fps 100
+```
 
 ### Synthesize with Vitis HLS
 
@@ -118,6 +146,7 @@ src/
 ├── frontend.py         # load + transform model
 ├── converter.py        # transformation pipeline
 ├── backend.py          # precision inference + writer dispatch
+├── perf_model.py       # cycles per actor, slowest actor, lanes per pe
 ├── transformations/    # QONNX graph passes
 └── writers/            # per-layer HLS/CAL writers, XDF, TCL, testbench
 examples/               # tutorials and notebooks
