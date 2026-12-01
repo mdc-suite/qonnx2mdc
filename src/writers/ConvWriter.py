@@ -6,11 +6,12 @@
 
 import re
 import os
+import shutil
 import numpy as np
 from onnx import helper
 
 
-from .HLSWriter import HLSWriter, type_tag
+from .HLSWriter import STREAM_WORD_H, HLSWriter, type_tag
 
 
 def group_weights_hwc(weights, group):
@@ -600,6 +601,120 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         with open(os.path.join(path, name_file), "w") as new_file:
 
             new_file.write(content_file)
+
+    def write_parallel_line_buffer(self, path_cal, path_cpp, s, replays):
+        """Rewrite the line buffer of this Conv for the parallel design (IMPROVEMENTS.md, step 3d).
+
+        Input: words of S channels of one pixel. Output: per output pixel, `replays` times the Ci/S window
+        words, each holding the K_h x K_w x S window of S channels, value (kh, kw, l) at lane
+        (kh * K_w + kw) * S + l, lane 0 in the low bits. Rows are kept as a ring of K_h slots and columns in
+        K_w banks, so that the K_h * K_w words of a window are read in one cycle. One pipelined loop sends
+        or reads one word per cycle: cycles per image = input words + window words.
+        """
+        n, t = self.name, type_tag(self.name)
+        a = {x.name: helper.get_attribute_value(x) for x in self.node.attribute}
+        kh, kw = a["kernel_shape"]
+        ci = self.model.get_tensor_shape(self.node.input[0])[1]
+        assert ci % s == 0, f"{n}: S = {s} does not divide {ci} input channels"
+        act = "ACT_in" if self.is_Input_prev() else "ACT_" + type_tag(self.prev_layers[0].name)
+        word, window = f"WORD{s}_{act}", f"WINDOW_{n}"
+
+        types_path = os.path.join(path_cpp, f"my_types_{n}.h")
+        types = open(types_path).read()
+        i = types.rindex("#endif")
+        open(types_path, "w").write(types[:i] + f"""    #include <ap_int.h>
+    typedef ap_uint<{s} * {act}::width> {word};
+    typedef ap_uint<{kh * kw * s} * {act}::width> {window};     // K_h x K_w x S values
+""" + types[i:])
+        shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
+        with open(os.path.join(path_cpp, f"line_buffer_{n}.h"), "w") as f:
+            f.write(f"""#ifndef LINE_BUFFER_{n}_H
+#define LINE_BUFFER_{n}_H
+    #include <hls_stream.h>
+    #include "my_types_{n}.h"
+    #include "layer_sizes_{n}.h"
+    using namespace hls;
+    void line_buffer_{n}(stream<{word}> &input_0, stream<{window}> &output_0);
+#endif
+""")
+        with open(os.path.join(path_cpp, f"line_buffer_{n}.cpp"), "w") as f:
+            f.write(f"""#include "stream_width_convert.h"
+#include "line_buffer_{n}.h"
+
+// {s} channels per input word; per output pixel {replays} x {ci // s} window words of {kh}x{kw}x{s} values.
+// One pipelined loop over the image: each cycle sends a window word when the window of the current
+// output pixel is complete, else reads one input word (a padding position stores 0, reads nothing).
+// Column x of a row is kept in bank x % K_w at address x / K_w; banks and addresses are counters,
+// so the loop has no division.
+void line_buffer_{n}(stream<{word}> &input_0, stream<{window}> &output_0) {{
+#pragma HLS INTERFACE ap_ctrl_none port=return
+	const int CW = {ci // s};                                  // words per pixel
+	const int HP = in_s_h_{t} + 2 * pad_h_{t};                 // padded size
+	const int WP = in_s_w_{t} + 2 * pad_w_{t};
+	const int SENDS = out_s_h_{t} * out_s_w_{t} * {replays} * CW;
+	{word} buf[{kh}][{kw}][(WP + {kw - 1}) / {kw}][CW];
+#pragma HLS ARRAY_PARTITION variable=buf dim=1 complete
+#pragma HLS ARRAY_PARTITION variable=buf dim=2 complete
+	int hin = 0, win = 0, cw = 0, slot = 0;                    // next input position and word, row slot of hin
+	int wbank = 0, waddr = 0;                                  // bank and address of column win
+	int th = {kh - 1}, tw = {kw - 1};                          // last position of the current window
+	int cbank = 0, caddr = 0, base = 0;                        // bank and address of its first column, slot of its first row
+	int wout = 0, k = 0, c = 0, sent = 0;                      // output column, word of the pixel, its channel word
+	for (int it = 0; it < HP * WP * CW + SENDS; it++) {{
+#pragma HLS PIPELINE II=1
+		if (sent < SENDS && (hin > th || (hin == th && win > tw))) {{
+			{window} wd;
+			for (int i = 0; i < {kh}; i++) {{
+#pragma HLS UNROLL
+				const int row = base + i < {kh} ? base + i : base + i - {kh};
+				for (int j = 0; j < {kw}; j++) {{
+#pragma HLS UNROLL
+					const bool next = cbank + j >= {kw};
+					wd.range(((i * {kw} + j) + 1) * {s} * {act}::width - 1, (i * {kw} + j) * {s} * {act}::width) =
+						buf[row][next ? cbank + j - {kw} : cbank + j][next ? caddr + 1 : caddr][c];
+				}}
+			}}
+			output_0.write(wd);
+			sent++;
+			c = c < CW - 1 ? c + 1 : 0;
+			if (k < {replays} * CW - 1) k++;
+			else {{
+				k = 0;
+				if (wout < out_s_w_{t} - 1) {{
+					wout++; tw += stride_w_{t}; cbank += stride_w_{t};
+					if (cbank >= {kw}) {{ cbank -= {kw}; caddr++; }}
+					if (cbank >= {kw}) {{ cbank -= {kw}; caddr++; }}
+				}} else {{
+					wout = 0; tw = {kw - 1}; cbank = 0; caddr = 0; th += stride_h_{t};
+					base += stride_h_{t};
+					if (base >= {kh}) base -= {kh};
+					if (base >= {kh}) base -= {kh};
+				}}
+			}}
+		}} else {{
+			const bool pad = hin < pad_h_{t} || hin >= pad_h_{t} + in_s_h_{t} || win < pad_w_{t} || win >= pad_w_{t} + in_s_w_{t};
+			buf[slot][wbank][waddr][cw] = pad ? {word}(0) : input_0.read();
+			if (cw < CW - 1) cw++;
+			else {{
+				cw = 0;
+				if (win < WP - 1) {{
+					win++;
+					if (wbank < {kw - 1}) wbank++; else {{ wbank = 0; waddr++; }}
+				}} else {{
+					win = 0; wbank = 0; waddr = 0; hin++;
+					slot = slot == {kh - 1} ? 0 : slot + 1;
+				}}
+			}}
+		}}
+	}}
+}}
+""")
+        cal_path = os.path.join(path_cal, f"line_buffer_{n}.cal")
+        cal = open(cal_path).read()
+        bits = int(re.search(r"int\(size=(\d+)\) input_0", cal).group(1))
+        cal = re.sub(r"int\(size=\d+\) input_0", f"int(size={bits * s}) input_0", cal)
+        cal = re.sub(r"int\(size=\d+\) output_0", f"int(size={bits * kh * kw * s}) output_0", cal)
+        open(cal_path, "w").write(cal)
 
     # generate line_buffer_X.h file
     def generate_line_buffer_h_HLS(self, path):

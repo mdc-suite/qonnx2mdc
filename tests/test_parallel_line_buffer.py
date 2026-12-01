@@ -1,0 +1,183 @@
+"""Parallel line buffer of a Conv (ConvWriter.write_parallel_line_buffer, step 3d).
+
+A Python reference gives the window of every output pixel from the padded input (HWC order). It is
+first checked against today's line buffer (one value per cycle, order kh, kw, channel). The parallel
+line buffer must then send, per output pixel, R replays of Ci/S window words, value (kh, kw, l) at lane
+(kh * K_w + kw) * S + l, for several S and R, on two images in a row, and read the whole input of each
+image (also the rows no window needs, as in a 1x1 stride 2 Conv on an even size).
+
+Run: python tests/test_parallel_line_buffer.py
+Needs: g++ and the Vitis HLS include folder (VITIS_INCLUDE).
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+from onnx import helper
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+sys.path.insert(0, os.path.dirname(__file__))
+from test_exact_add_concat_gemm import quant, save
+
+VITIS_INCLUDE = os.environ.get("VITIS_INCLUDE", "/home/fede/PhD/Vitis_HLS/2022.2/include")
+
+
+def build(path, c, h, k, pad, stride, group):
+    rng = np.random.default_rng(0)
+    co = c
+    ho = (h + 2 * pad - k) // stride + 1
+    nodes = [quant("x", "xq", "s_in", "Quant_0"), quant("w0", "Quant_1_out0", "s_w", "Quant_1"),
+             helper.make_node("Conv", ["xq", "Quant_1_out0", "b0"], ["o"], kernel_shape=[k, k], pads=[pad] * 4,
+                              strides=[stride] * 2, group=group, dilations=[1, 1], name="Conv_0")]
+    save(nodes, [("w0", rng.uniform(-1, 1, (co, c // group, k, k))), ("b0", np.zeros(co))], ("x", [1, c, h, h]),
+         ("o", [1, co, ho, ho]), {"xq": [1, c, h, h], "Quant_1_out0": [co, c // group, k, k]}, path)
+
+
+def generate(tmp, case):
+    """Network with S = 1; returns the ConvWriter of Conv_0 and the output folder."""
+    from writers import ConvWriter
+    from backend import backend
+    from frontend import frontend
+    made = []
+    original = ConvWriter.write_HLS
+
+    def keep(self, path):
+        made.append(self)
+        return original(self, path)
+
+    ConvWriter.write_HLS = keep
+    try:
+        model_path = os.path.join(tmp, "m.onnx")
+        build(model_path, *case)
+        out = os.path.join(tmp, "out")
+        backend(out, frontend(model_path, out))
+    finally:
+        ConvWriter.write_HLS = original
+    return made[0], os.path.join(out, "example_output")
+
+
+def reference(x, k, pad, stride, s=None, replays=1):
+    """Window values in the order the line buffer sends them; x is (H, W, C)."""
+    h, w, c = x.shape
+    xp = np.pad(x, ((pad, pad), (pad, pad), (0, 0)))
+    ho, wo = (h + 2 * pad - k) // stride + 1, (w + 2 * pad - k) // stride + 1
+    out = []
+    for i in range(ho):
+        for j in range(wo):
+            win = xp[i * stride:i * stride + k, j * stride:j * stride + k, :]      # (k, k, c)
+            if s is None:
+                out += list(win.reshape(-1))                                        # kh, kw, channel
+            else:
+                for _ in range(replays):
+                    for cw in range(c // s):
+                        out += list(win[:, :, cw * s:(cw + 1) * s].reshape(-1))      # kh, kw, lane
+    return out
+
+
+HARNESS = r"""
+#include <cstdio>
+#include "stream_width_convert.h"
+#include "line_buffer_Conv_0.h"
+int main(int argc, char** argv) {
+    FILE* f = fopen(argv[1], "r"); double d; int n = NVALUES;
+    static double v[NVALUES];
+    for (int i = 0; i < n; i++) fscanf(f, "%lf", &v[i]);
+    for (int image = 0; image < 2; image++) {
+        hls::stream<IN_T> in; hls::stream<OUT_T> out;
+        for (int i = 0; i < n / S; i++) { IN_T w = 0; @PACK@ in.write(w); }
+        line_buffer_Conv_0(in, out);
+        while (!out.empty()) { OUT_T w = out.read(); @UNPACK@ }
+        printf("left %d\n", (int)in.size());
+    }
+    return 0;
+}
+"""
+
+
+def run(d, values, act, s, lanes, in_t, out_t):
+    if s is None:     # today's line buffer: one value per word
+        pack, unpack, s = f"w = ({act})v[i];", 'printf("%.12g\\n", w.to_double());', 1
+    else:
+        pack = f"for (int l = 0; l < {s}; l++) set_lane<{act}, {s}>(w, l, ({act})v[i * {s} + l]);"
+        unpack = f'for (int l = 0; l < {lanes}; l++) printf("%.12g\\n", get_lane<{act}, {lanes}>(w, l).to_double());'
+    src = (HARNESS.replace("NVALUES", str(len(values))).replace("IN_T", in_t).replace("OUT_T", out_t)
+           .replace("@PACK@", pack).replace("@UNPACK@", unpack).replace("S;", f"{s};"))
+    if not os.path.exists(os.path.join(d, "stream_width_convert.h")):
+        src = src.replace('#include "stream_width_convert.h"\n', "#include <hls_stream.h>\n")
+    open(os.path.join(d, "main.cpp"), "w").write(src)
+    np.savetxt(os.path.join(d, "x.txt"), values)
+    r = subprocess.run(["g++", "-std=c++14", "-w", "-O1", "-I" + VITIS_INCLUDE, "-I" + d, "-o", os.path.join(d, "sim"),
+                        os.path.join(d, "main.cpp"), os.path.join(d, "line_buffer_Conv_0.cpp")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-1500:]
+    lines = subprocess.run([os.path.join(d, "sim"), os.path.join(d, "x.txt")], capture_output=True,
+                           text=True).stdout.splitlines()
+    lines = [l for l in lines if not l.startswith("INFO")]
+    images, cur = [], []
+    for l in lines:
+        if l.startswith("left"):
+            images.append((cur, int(l.split()[1])))
+            cur = []
+        else:
+            cur.append(float(l))
+    return images
+
+
+# (channels, size, kernel, pad, stride, group), [(S, replays), ...]
+CASES = [((6, 8, 3, 1, 1, 1), [(1, 1), (2, 2), (3, 1), (6, 3)]),
+         ((6, 9, 3, 1, 2, 6), [(2, 1), (3, 1), (6, 1)]),        # depthwise, stride 2, odd size
+         ((4, 6, 1, 0, 1, 1), [(2, 3), (4, 2)]),
+         ((4, 6, 1, 0, 2, 1), [(2, 1), (4, 2)])]                # rows and columns no window needs
+
+
+def test_parallel_line_buffer():
+    if not os.path.isdir(VITIS_INCLUDE):
+        print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
+        return
+    rng = np.random.default_rng(1)
+    for case, widths in CASES:
+        c, h, k, pad, stride, _ = case
+        with tempfile.TemporaryDirectory() as tmp:
+            writer, out = generate(tmp, case)
+            d1 = os.path.join(out, "Cpp", "Conv_0")
+            header = open(os.path.join(d1, "line_buffer_Conv_0.h")).read()
+            act = re.search(r"stream\s*<\s*(\w+)\s*>\s*&\s*input_0", header).group(1)
+            x = np.round(rng.uniform(-8, 7.9, (h, h, c)) * 16) / 16          # 8-bit input, 2^-4 steps
+            values = x.reshape(-1)
+            if stride == 1 or k > 1:     # today's line buffer leaves unread rows in the 1x1 stride 2 case
+                for got, left in run(d1, values, act, None, 1, act, act):
+                    assert got == reference(x, k, pad, stride) and left == 0, (case, "today's line buffer", left)
+            for s, replays in widths:
+                d = os.path.join(tmp, f"s{s}_r{replays}")
+                cal = os.path.join(tmp, f"cal_s{s}_r{replays}")
+                shutil.copytree(d1, d)
+                shutil.copytree(os.path.join(out, "CAL"), cal)
+                writer.write_parallel_line_buffer(cal, d, s, replays)
+                lanes = k * k * s
+                for got, left in run(d, values, act, s, lanes, f"WORD{s}_{act}", "WINDOW_Conv_0"):
+                    assert got == reference(x, k, pad, stride, s, replays), (case, s, replays)
+                    assert left == 0, (case, s, replays, "input not fully read", left)
+                text = open(os.path.join(cal, "line_buffer_Conv_0.cal")).read()
+                sizes = dict((p, int(n)) for n, p in re.findall(r"int\(size=(\d+)\) (\w+)", text))
+                assert sizes["output_0"] == sizes["input_0"] * k * k, (case, sizes)
+
+
+def test_s_must_divide():
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
+        try:
+            writer.write_parallel_line_buffer(os.path.join(out, "CAL"), os.path.join(out, "Cpp", "Conv_0"), 4, 1)
+        except AssertionError as e:
+            assert "does not divide" in str(e)
+        else:
+            raise AssertionError("S = 4 accepted for 6 channels")
+
+
+if __name__ == "__main__":
+    test_parallel_line_buffer()
+    test_s_must_divide()
+    print("PASS")

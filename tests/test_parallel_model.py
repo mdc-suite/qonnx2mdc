@@ -40,13 +40,14 @@ def test_counts():
     cycles = {a: r["cycles"] for a, r in rows.items()}
     # Conv_0: 64 pixels, 16/4 = 4 groups x 8/2 = 4 words = 16 window words per pixel, plus 2 per pixel;
     # its line buffer also reads 64 positions of 8/2 words
-    # Relu_0: 16 x 64 values / 4. Conv_1: 100 padded positions x 16/4 words, 16 pixels x (4 + 2)
-    assert cycles == {"line_buffer_Conv_0": 64 * 4 + 64 * (16 + 2),
+    # Relu_0: 16 x 64 values / 4. Conv_1: 100 padded positions x 16/4 words, 16 pixels x 4 window words
+    # (the line buffer has no overhead per pixel, the pe 2)
+    assert cycles == {"line_buffer_Conv_0": 64 * 4 + 64 * 16,
                       "weight_Conv_0": 64 * 16,
                       "bias_Conv_0": 64 * 4,
                       "pe_Conv_0": 64 * (16 + 2),
                       "Relu_0": 16 * 64 // 4,
-                      "line_buffer_Conv_1": 100 * 4 + 16 * (4 + 2),
+                      "line_buffer_Conv_1": 100 * 4 + 16 * 4,
                       "weight_Conv_1": 16 * 4,
                       "bias_Conv_1": 16 * 4,
                       "pe_Conv_1": 16 * (4 + 2)}, cycles
@@ -74,7 +75,7 @@ def test_grouped():
     assert par_widths(m, node)[-1] == (4, 4)                              # 4 channels per group
     rows = {r["actor"]: r for r in parallel_cycles(m, {"Conv_0": (2, 2)})}
     # 8/2 = 4 output groups of P, each 4/2 = 2 words of its own input group: 8 words per pixel
-    assert {a: r["cycles"] for a, r in rows.items()} == {"line_buffer_Conv_0": 36 * 4 + 16 * (8 + 2),
+    assert {a: r["cycles"] for a, r in rows.items()} == {"line_buffer_Conv_0": 36 * 4 + 16 * 8,
                                                          "weight_Conv_0": 16 * 8, "bias_Conv_0": 16 * 4,
                                                          "pe_Conv_0": 16 * (8 + 2)}
     assert rows["pe_Conv_0"]["macs"] == 16 * 9 * 4 * 8 and rows["pe_Conv_0"]["mults"] == 9 * 2 * 2

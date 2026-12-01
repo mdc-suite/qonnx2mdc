@@ -48,8 +48,9 @@ CLOCK_MHZ = 100           # the 10 ns clock of the TCL writer
 LB_READ_OVERHEAD = 6
 LB_READ_OVERHEAD_PIPELINED = 25
 LB_WRITE_OVERHEAD = 3
-# planned parallel templates (IMPROVEMENTS.md, step 3): cycles per output pixel on top of the word loop of
-# the line buffer and the pe. shortcut: an estimate, replace it by the cosim of the new templates (steps 3d, 3e)
+# planned parallel pe (IMPROVEMENTS.md, step 3): cycles per output pixel on top of its word loop.
+# shortcut: an estimate, replace it by the cosim of the new pe (step 3e). The parallel line buffer has no
+# overhead per pixel (cosim, step 3d)
 PAR_PIXEL_OVERHEAD = 2
 
 
@@ -212,8 +213,8 @@ def _par_rows(model, node, s, p):
         # a 1x1 stride 1 Conv without padding and without replay needs no line buffer (bypass)
         if not (kh == kw == 1 and a.get("strides", [1, 1]) == [1, 1] and not any(pads) and groups == g):
             lb_name = node.name.replace("MaxPool", "mp")
-            rows.append(_row("line_buffer_" + lb_name, node,
-                             positions * (ci // s) + pixels * (words + PAR_PIXEL_OVERHEAD), simd=s))
+            # one loop that reads or sends one word per cycle (cosim, step 3d): no overhead per pixel
+            rows.append(_row("line_buffer_" + lb_name, node, positions * (ci // s) + pixels * words, simd=s))
         if op == "MaxPool":
             return rows + [_row(node.name, node, pixels * (ci // s), simd=s)]
         products = kh * kw * s * (1 if dw else p)      # depthwise: each channel only its own window
