@@ -48,6 +48,9 @@ CLOCK_MHZ = 100           # the 10 ns clock of the TCL writer
 LB_READ_OVERHEAD = 6
 LB_READ_OVERHEAD_PIPELINED = 25
 LB_WRITE_OVERHEAD = 3
+# planned parallel templates (IMPROVEMENTS.md, step 3): cycles per output pixel on top of the word loop of
+# the line buffer and the pe. shortcut: an estimate, replace it by the cosim of the new templates (steps 3d, 3e)
+PAR_PIXEL_OVERHEAD = 2
 
 
 def _attrs(node):
@@ -60,11 +63,12 @@ def _shape(model, tensor):
     return tuple(s[1:]) if len(s) == 4 else (s[-1], 1, 1)
 
 
-def _row(actor, node, cycles, macs=0, lanes=0, mults=None, folds=False):
-    """`folds`: the cycles of this actor depend on the lanes of its pe."""
+def _row(actor, node, cycles, macs=0, lanes=0, mults=None, folds=False, simd=0):
+    """`folds`: the cycles of this actor depend on the lanes of its pe. `simd`: values per input word
+    (planned parallel design only, 0 otherwise)."""
     return {"actor": actor, "node": node.name, "op": node.op_type, "cycles": int(cycles),
             "macs": int(macs), "lanes": int(lanes), "mults": int(lanes if mults is None else mults),
-            "folds": folds}
+            "folds": folds, "simd": int(simd)}
 
 
 def max_lanes(model, node):
@@ -150,6 +154,119 @@ def choose_lanes(model, period=None):
     return lanes
 
 
+# Planned parallel design (IMPROVEMENTS.md, step 3). Every node reads S values of one pixel per stream
+# word (S divides the channels); a Conv or Gemm pe computes P output channels per cycle and writes P-wide
+# words. The Conv line buffer sends a whole K*K*S window word per cycle and replays it Co/P times, so the
+# line buffer, the weight actor and the pe all take (Co/P)*(Ci/S) cycles per output pixel. Depthwise: P = S,
+# no replay. Where a producer writes words of another width than its consumer reads, a width converter
+# actor regroups them.
+
+PAR_OPS = ("Conv", "Gemm", "MaxPool", "GlobalAveragePool", "Relu", "BatchNormalization", "Sigmoid", "Add",
+           "Concat")
+
+
+def _divisors(n):
+    return [d for d in range(1, n + 1) if n % d == 0]
+
+
+def _depthwise(model, node):
+    g = _attrs(node).get("group", 1)
+    return g > 1 and g == _shape(model, node.input[0])[0]
+
+
+def par_widths(model, node):
+    """Candidate (S, P) of a node of the planned design: S divides its input channels, P divides the
+    output channels of a Conv or Gemm (P = S for a depthwise Conv, P = 0 for other nodes)."""
+    op = node.op_type
+    if op not in PAR_OPS:
+        return []
+    if op == "Gemm":
+        ci = math.prod(_shape(model, node.input[0]))
+    else:
+        ci = math.gcd(*[_shape(model, t)[0] for t in node.input if model.get_initializer(t) is None])
+    if op == "Conv" and not _depthwise(model, node) or op == "Gemm":
+        # a grouped Conv computes its groups one after the other: S divides the input channels of a group
+        ci //= _attrs(node).get("group", 1) if op == "Conv" else 1
+        return [(s, p) for s in _divisors(ci) for p in _divisors(max_lanes(model, node))]
+    return [(s, s if op == "Conv" else 0) for s in _divisors(ci)]
+
+
+def _par_rows(model, node, s, p):
+    """Rows of the actors of one node in the planned design, with S values per input word and P lanes."""
+    op = node.op_type
+    if op in ("Conv", "MaxPool"):
+        ci, h, w = _shape(model, node.input[0])
+        co, ho, wo = _shape(model, node.output[0])
+        a = _attrs(node)
+        kh, kw = a["kernel_shape"]
+        pads = a.get("pads", [0, 0, 0, 0])
+        pixels = ho * wo
+        positions = (h + pads[0] + pads[2]) * (w + pads[1] + pads[3])
+        dw = op == "MaxPool" or _depthwise(model, node)
+        g = 1 if dw else a.get("group", 1)              # Conv groups, computed one after the other
+        groups = 1 if dw else co // p                   # output groups of P channels: the replays
+        words = groups * (ci // g // s)                 # window words per output pixel
+        rows = []
+        # a 1x1 stride 1 Conv without padding and without replay needs no line buffer (bypass)
+        if not (kh == kw == 1 and a.get("strides", [1, 1]) == [1, 1] and not any(pads) and groups == g):
+            lb_name = node.name.replace("MaxPool", "mp")
+            rows.append(_row("line_buffer_" + lb_name, node,
+                             positions * (ci // s) + pixels * (words + PAR_PIXEL_OVERHEAD), simd=s))
+        if op == "MaxPool":
+            return rows + [_row(node.name, node, pixels * (ci // s), simd=s)]
+        products = kh * kw * s * (1 if dw else p)      # depthwise: each channel only its own window
+        return rows + [_row("weight_" + node.name, node, pixels * words, simd=s),
+                       _row("bias_" + node.name, node, pixels * (ci // s if dw else groups), simd=s),
+                       _row("pe_" + node.name, node, pixels * (words + PAR_PIXEL_OVERHEAD),
+                            macs=pixels * kh * kw * (1 if dw else ci // g) * co, lanes=s if dw else p,
+                            mults=products, simd=s)]
+    if op == "Gemm":
+        ci = math.prod(_shape(model, node.input[0]))
+        co = max_lanes(model, node)
+        return [_row(node.name, node, (ci // s) * (co // p) + 2 * (co // p), macs=ci * co, lanes=p,
+                     mults=s * p, simd=s)]
+    if op == "GlobalAveragePool":
+        c, h, w = _shape(model, node.input[0])
+        return [_row(node.name, node, (h * w * c + c) // s, simd=s)]
+    if op == "Concat":
+        return [_row(node.name, node, sum(math.prod(_shape(model, t)) for t in node.input) // s, simd=s)]
+    return [_row(node.name, node, math.prod(_shape(model, node.output[0])) // s, simd=s)]
+
+
+def choose_parallel(model, period):
+    """(S, P) of every node of the planned design for a period in cycles per image: the fewest products
+    K*K*S*P, then the narrowest words, whose actors all stay within the period. A node that cannot reach
+    the period takes its fastest (S, P)."""
+    choice = {}
+    for node in model.graph.node:
+        cands = [(max(r["cycles"] for r in _par_rows(model, node, s, p)),
+                  sum(r["mults"] for r in _par_rows(model, node, s, p)), s, p) for s, p in par_widths(model, node)]
+        if not cands:
+            continue
+        fits = [c for c in cands if c[0] <= period]
+        best = min(fits, key=lambda c: c[1:]) if fits else min(cands)
+        choice[node.name] = best[2:]
+    return choice
+
+
+def parallel_cycles(model, choice):
+    """Rows of the planned design for {node: (S, P)}, with a width converter row on every edge where the
+    producer writes words of another width than the consumer reads."""
+    rows = [r for node in model.graph.node if node.name in choice for r in _par_rows(model, node, *choice[node.name])]
+    out_width = {}
+    for node in model.graph.node:
+        if node.name in choice:
+            s, p = choice[node.name]
+            out_width[node.output[0]] = p if node.op_type in ("Conv", "Gemm") else s
+    for node in model.graph.node:
+        for t in node.input:
+            if node.name in choice and t in out_width and out_width[t] != choice[node.name][0]:
+                a, b = out_width[t], choice[node.name][0]
+                rows.append(_row(f"convert_{t}_{node.name}", node, math.prod(_shape(model, t)) // min(a, b),
+                                 simd=b))
+    return rows
+
+
 def skip_fifo_depths(model, default=64):
     """FIFO depth of the skip input of every Add whose other input comes from a branch of the
     same tensor (a residual): {(add name, skip tensor name): depth}.
@@ -191,8 +308,10 @@ def report(rows, clock_mhz=CLOCK_MHZ):
     """Table of the actors, slowest first, and the throughput the slowest one allows."""
     rows = sorted(rows, key=lambda r: -r["cycles"])
     period = rows[0]["cycles"]
-    lines = [f"{'actor':32} {'cycles':>10} {'MACs':>12} {'lanes':>6} {'mults':>6}"]
-    lines += [f"{r['actor']:32} {r['cycles']:>10} {r['macs']:>12} {r['lanes']:>6} {r['mults']:>6}" for r in rows]
+    simd = any(r.get("simd") for r in rows)          # planned parallel design: also the words S
+    lines = [f"{'actor':32} {'cycles':>10} {'MACs':>12} {'lanes':>6} {'mults':>6}" + (f" {'S':>4}" if simd else "")]
+    lines += [f"{r['actor']:32} {r['cycles']:>10} {r['macs']:>12} {r['lanes']:>6} {r['mults']:>6}"
+              + (f" {r['simd']:>4}" if simd else "") for r in rows]
     lines.append(f"slowest actor {rows[0]['actor']}: {period} cycles per image, "
                  f"{clock_mhz * 1e6 / period:.0f} images/s at {clock_mhz} MHz, "
                  f"{sum(r['mults'] for r in rows)} multipliers")

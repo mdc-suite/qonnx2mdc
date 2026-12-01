@@ -14,10 +14,11 @@ import shutil
 
 class TCLWriter():
 
-    def __init__(self, writer_node_list, path):
+    def __init__(self, writer_node_list, path, clock_mhz=100):
 
         self.node_list = writer_node_list
         self.path = path
+        self.clock_mhz = clock_mhz
         
 
         # recover data from reader node
@@ -360,7 +361,8 @@ class TCLWriter():
 
         solution_settings += board_part
 
-        solution_settings += solution_settings_template2
+        # clock period in ns from --clock-mhz
+        solution_settings += solution_settings_template2.replace("-period 10 ", f"-period {1000 / self.clock_mhz:g} ")
 
         solution_settings += solution_settings_template3.format(path, id_1, id_2, path, id_1, path, path)
 

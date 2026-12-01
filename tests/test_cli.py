@@ -18,7 +18,7 @@ CLI = os.path.join(os.path.dirname(__file__), "..", "src", "qonnx2mdc.py")
 def test_help():
     r = subprocess.run([sys.executable, CLI, "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "usage:" in r.stdout, r.stderr[-500:]
-    assert "--target-fps" in r.stdout
+    assert "--target-fps" in r.stdout and "--clock-mhz" in r.stdout
 
 
 def test_no_tensorflow_needed():

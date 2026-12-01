@@ -83,20 +83,27 @@ If `example_output` already exists, a new folder with a timestamp suffix is crea
 The generated network is a dataflow pipeline: it processes one image every `period` cycles, where
 `period` is the number of cycles per image of its slowest actor. `perf_report.txt` lists every actor
 with its cycles per image, its multiply-accumulates (MACs) per image, its lanes (output channels
-computed in parallel) and its multipliers, slowest first, and ends with the throughput at the 100 MHz
-clock of the generated TCL script and the total multipliers. When a pe has at most 64 window reads
+computed in parallel) and its multipliers, slowest first, and ends with the throughput at the clock
+of the generated TCL script (`--clock-mhz`, default 100) and the total multipliers. When a pe has at most 64 window reads
 and 64 outputs per pixel, Vitis HLS unrolls the whole window, so it builds window x lanes
 multipliers; the report counts them. The
 counts come from the loop trip counts of the generated code (`src/perf_model.py`), checked against
 Vitis HLS csynth reports and Verilog co-simulations.
 
-The report has two tables:
+The report has three tables:
 
 - **fully unrolled pes**: the generated code. Every Conv pe computes all `Co/group` outputs of an
   input value in parallel, and the Gemm all its outputs.
 - **folded pes**: for each Conv and Gemm pe, the lanes (a divisor of `Co/group`) with the fewest
   multipliers that keep it within the period. Only a report for now: the generated pes are not
   folded yet.
+- **parallel design**: a planned architecture, not generated yet. Every stream word carries S
+  channels of one pixel (column `S`), the line buffer sends a whole K x K x S window per cycle and
+  replays it `Co/P` times, and each Conv or Gemm pe computes P output channels per cycle (column
+  `lanes`; a depthwise Conv uses P = S). For each node the report picks the (S, P) with the fewest
+  products that keeps it within the period, and adds a width converter actor (`convert_...`) where a
+  producer and its consumer use words of different widths. The per-pixel overhead of the new actors
+  is an estimate until they are written.
 
 The period defaults to the slowest actor with every pe unrolled, so folding keeps the throughput.
 To fold further, give a lower target throughput:
@@ -104,6 +111,8 @@ To fold further, give a lower target throughput:
 ```bash
 python qonnx2mdc.py /path/to/model.onnx /path/to/output_dir --target-fps 100
 ```
+
+`--clock-mhz 200` sets the clock of the Vitis HLS scripts (a 5 ns period) and of the report.
 
 ### Synthesize with Vitis HLS
 

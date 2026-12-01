@@ -13,11 +13,12 @@ from writers import mapping        # ONNX op type -> layer writer class
 from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
-from perf_model import CLOCK_MHZ, actor_cycles, choose_lanes, report, skip_fifo_depths
+from perf_model import (CLOCK_MHZ, actor_cycles, choose_lanes, choose_parallel, parallel_cycles, report,
+                        skip_fifo_depths)
 
 
 
-def backend(path_output = "None", model_qonnx = "None", target_fps = None):
+def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock_mhz = CLOCK_MHZ):
 
     if path_output:
         # Specify the output path
@@ -96,23 +97,29 @@ def backend(path_output = "None", model_qonnx = "None", target_fps = None):
         json_data = json.load(json_file)
 
 
-    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path)
+    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path, clock_mhz)
 
     # cycles per image of every actor; the slowest one sets the throughput. The lanes chosen for the
     # period (target_fps, else the slowest actor) are a report only: the generated pes are not folded yet.
-    unrolled = report(actor_cycles(qonnx_model))
-    lanes = choose_lanes(qonnx_model, int(CLOCK_MHZ * 1e6 / target_fps) if target_fps else None)
-    folded = report(actor_cycles(qonnx_model, lanes))
+    # The parallel design (S values per word, P lanes, parallel window) is the planned step 3, also a report.
+    unrolled_rows = actor_cycles(qonnx_model)
+    period = int(clock_mhz * 1e6 / target_fps) if target_fps else max(r["cycles"] for r in unrolled_rows)
+    unrolled = report(unrolled_rows, clock_mhz)
+    folded = report(actor_cycles(qonnx_model, choose_lanes(qonnx_model, period)), clock_mhz)
+    parallel = report(parallel_cycles(qonnx_model, choose_parallel(qonnx_model, period)), clock_mhz)
     with open(os.path.join(output_path, "perf_report.txt"), "w") as f:
         f.write("fully unrolled pes (generated code):\n" + unrolled
-                + "\n\nfolded pes (lanes chosen for the period, not generated yet):\n" + folded + "\n")
+                + "\n\nfolded pes (lanes chosen for the period, not generated yet):\n" + folded
+                + "\n\nparallel design (S values per word, P lanes, parallel window; planned, not generated yet):\n"
+                + parallel + "\n")
     print("unrolled: " + unrolled.splitlines()[-1])
     print("folded:   " + folded.splitlines()[-1])
+    print("parallel: " + parallel.splitlines()[-1])
 
     generate_SYNTH_files(path_hls)
 
 
-def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output_path):
+def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output_path, clock_mhz=CLOCK_MHZ):
     # Load the ONNX model
     
     
@@ -157,7 +164,7 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
 
     XDFWriter_ = XDFWriter(writer_list, path_cal, skip_fifo_depths(onnx_model))
 
-    TCLWriter_ = TCLWriter(writer_list, output_path)
+    TCLWriter_ = TCLWriter(writer_list, output_path, clock_mhz)
 
     TestBenchCppWriter_ = TestBenchCppWriter(writer_list, path_cpp)
 
