@@ -477,7 +477,7 @@ assign empty_n = !empty;
         .data(inputR),
         .write_address(write_addr[$clog2(depth)-1:0]),
         .read_address(read_addr[$clog2(depth)-1:0]),
-        .we(write),
+        .we(write && !full),   // a write to a full FIFO is dropped, never overwrites unread data
         .q(outputR)
     );
 
@@ -518,7 +518,7 @@ always@(posedge rd_clk)
     if (ap_rst)
         write_addr <= 0;
     else if(write && !full)
-        write_addr = write_addr+1; 
+        write_addr <= write_addr+1; 
 
 //---------------------------------------------
 // empty generation
