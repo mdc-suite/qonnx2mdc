@@ -4,7 +4,8 @@ Model: x -> Quant_0 -> Conv_0 (6 -> 6, 3x3) -> BatchNormalization_0 -> Relu_0 ->
 -> Concat_0(Quant_0, Add_0) -> GlobalAveragePool_0. The network is generated with S = 1 and with S = 2,
 3 and 6 on Relu, BN, Add, Concat and GAP. Each of these actors is compiled with g++ at S = 1 and at S,
 fed the same random values (packed S per word, lane 0 in the low bits), and must give bit-identical
-outputs. The CAL ports must be S times wider. A Conv or Sigmoid with S > 1 is refused.
+outputs. The CAL ports must be S times wider, and stream_width_convert.h (AP_INT_MAX_W) the first include.
+A Conv or Sigmoid with S > 1 is refused.
 
 Run: python tests/test_simd_elementwise.py
 Needs: g++ and the Vitis HLS include folder (VITIS_INCLUDE).
@@ -121,6 +122,9 @@ def test_simd_matches_s1():
                 got = run_actor(out_s, a, counts[a], s, values[a])
                 assert got == ref[a] and len(got) > 0, (a, s, got[:5], ref[a][:5])
                 assert cal_sizes(out_s, a) == [n * s for n in cal_sizes(out1, a)], (a, s)
+                # first include: it sets AP_INT_MAX_W before ap_int, so words over 1024 bits compile
+                assert open(os.path.join(out_s, "Cpp", a, a + ".cpp")).read().startswith(
+                    '#include "stream_width_convert.h"'), a
 
 
 def test_unsupported_refused():

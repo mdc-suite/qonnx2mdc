@@ -83,8 +83,9 @@ class HLSWriter():
         includes = "".join(l + "\n" for l in open(cpp_path).read().splitlines() if l.startswith("#include"))
         ins = [(t, p) for t, p in ports if p.startswith("input_")]
         out_type = next(t for t, p in ports if p == "output_0")
-        open(cpp_path, "w").write(f"""{includes}#include "stream_width_convert.h"
-using namespace hls;
+        # stream_width_convert.h first: it sets AP_INT_MAX_W before any ap_int/ap_fixed include
+        open(cpp_path, "w").write(f"""#include "stream_width_convert.h"
+{includes}using namespace hls;
 
 // {s} values per stream word
 void {n}({new_args}) {{
