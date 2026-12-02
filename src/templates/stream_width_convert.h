@@ -3,6 +3,11 @@
 // Taken from E2CViT (hls_v2/include/axi_full_width_linear.hpp, StreamWidthConvert).
 #ifndef STREAM_WIDTH_CONVERT_H
 #define STREAM_WIDTH_CONVERT_H
+// window and weight words of a parallel pe can be wider than the default 1024 bits; must come before
+// the first ap_int/ap_fixed include, so every actor that uses wide words includes this header first
+#ifndef AP_INT_MAX_W
+#define AP_INT_MAX_W 4096
+#endif
 #include <hls_stream.h>
 #include <ap_int.h>
 

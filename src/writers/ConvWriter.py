@@ -716,6 +716,168 @@ void line_buffer_{n}(stream<{word}> &input_0, stream<{window}> &output_0) {{
         cal = re.sub(r"int\(size=\d+\) output_0", f"int(size={bits * kh * kw * s}) output_0", cal)
         open(cal_path, "w").write(cal)
 
+    def write_parallel_pe(self, path_cal, path_cpp, s, p):
+        """Rewrite the pe, weight and bias actors of this Conv for the parallel design (IMPROVEMENTS.md, step 3e).
+
+        The pe reads the window words of write_parallel_line_buffer(S, R = Co/P): K_h x K_w x S values,
+        value (kh, kw, l) at lane (kh * K_w + kw) * S + l. Per window word it does K_h * K_w * S * P products
+        into P accumulators (output channels r * P + p of replay r) and, after the Ci/S words of a replay,
+        writes one word of P output channels. A depthwise Conv has P = S and R = 1: lane l of the window
+        only feeds output channel l of the word. The weight actor sends one word of all the coefficients of
+        a window word, the bias actor one word of P biases per output word. One pipelined loop, II 1.
+        """
+        n, t = self.name, type_tag(self.name)
+        a = {x.name: helper.get_attribute_value(x) for x in self.node.attribute}
+        kh, kw = a["kernel_shape"]
+        g = a.get("group", 1)
+        ci = self.model.get_tensor_shape(self.node.input[0])[1]
+        co = self.model.get_tensor_shape(self.node.output[0])[1]
+        dw = g == ci == co
+        if g != 1 and not dw:
+            raise NotImplementedError(f"{n}: group {g} is not supported in the parallel pe (only 1 or depthwise)")
+        assert ci % s == 0, f"{n}: S = {s} does not divide {ci} input channels"
+        assert (p == s) if dw else (co % p == 0), f"{n}: P = {p} must be S for a depthwise Conv, else divide {co}"
+        kk, cw = kh * kw, ci // s
+        act = "ACT_in" if self.is_Input_prev() else "ACT_" + type_tag(self.prev_layers[0].name)
+        coeff, out, window = f"COEFF_{t}", f"ACT_{t}", f"WINDOW_{n}"
+        out_word, weights, biases = f"WORD{p}_{out}", f"WEIGHTS_{n}", f"BIASES_{n}"
+
+        # weight rows in the order the pe uses them, lanes as in the window word (x p for a full Conv)
+        wt = self.init.parameters_values["_" + self.node.input[1]]                  # [Co, Ci/g, kh, kw]
+        bias = (self.init.parameters_values["_" + self.node.input[2]] if len(self.node.input) > 2
+                else np.zeros(co))
+        if dw:
+            # row c: lane (i * K_w + j) * S + l = w[c * S + l][0][i][j]
+            wrows = wt[:, 0].reshape(cw, s, kk).transpose(0, 2, 1).reshape(cw, kk * s)
+            brows = bias.reshape(cw, s)
+            nw = 1                                      # window words per output word
+        else:
+            # row r * CW + c: lane q * K_h * K_w * S + (i * K_w + j) * S + l = w[r * P + q][c * S + l][i][j]
+            wrows = (wt.reshape(co // p, p, cw, s, kk).transpose(0, 2, 1, 4, 3)
+                     .reshape(co // p * cw, p * kk * s))
+            brows = bias.reshape(co // p, p)
+            nw = cw
+        rows, lanes = wrows.shape
+        m = kk if dw else kk * s                        # products summed into one accumulator
+        win_lane = "m * %d + q" % s if dw else "m"
+        w_lane = "m * %d + q" % s if dw else "q * %d + m" % (kk * s)
+        _, in_bits, _, _, _, coeff_bits = self.get_my_size()
+        widest = max(kk * s * int(in_bits), lanes * int(coeff_bits))
+        assert widest <= 4096, f"{n}: a {widest}-bit word exceeds AP_INT_MAX_W (stream_width_convert.h), lower S or P"
+
+        types_path = os.path.join(path_cpp, f"my_types_{n}.h")
+        types = open(types_path).read()
+        new = f"""    #include <ap_int.h>
+    typedef ap_uint<{lanes} * {coeff}::width> {weights};     // coefficients of one window word
+    typedef ap_uint<{p} * {coeff}::width> {biases};
+    typedef ap_uint<{p} * {out}::width> {out_word};
+"""
+        if window not in types:                        # 1x1 Conv without line buffer: the window is one word
+            new += f"    typedef ap_uint<{kk * s} * {act}::width> {window};\n"
+        i = types.rindex("#endif")
+        open(types_path, "w").write(types[:i] + new + types[i:])
+        shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
+
+        def rom(name, values):
+            text = ",\n".join("\t{" + ", ".join(repr(float(v)) for v in r) + "}" for r in values)
+            return (f"\tstatic const {coeff} {name}[{len(values)}][{len(values[0])}] = {{\n{text}}};\n"
+                    f"#pragma HLS ARRAY_RESHAPE variable={name} complete dim=2\n")
+
+        def source(actor, word, values):
+            r, l = values.shape
+            return f"""#include "stream_width_convert.h"
+#include "{actor}_{n}.h"
+
+// one word of {l} values per output pixel and row, rows 0 to {r - 1} in turn
+void {actor}_{n}(stream<{word}> &{actor}_{n}_r) {{
+#pragma HLS INTERFACE ap_ctrl_none port=return
+{rom("rom", values)}	int k = 0;
+	for (int it = 0; it < out_s_h_{t} * out_s_w_{t} * {r}; it++) {{
+#pragma HLS PIPELINE II=1
+		{word} w;
+		for (int i = 0; i < {l}; i++) {{
+#pragma HLS UNROLL
+			set_lane<{coeff}, {l}>(w, i, rom[k][i]);
+		}}
+		{actor}_{n}_r.write(w);
+		k = k == {r - 1} ? 0 : k + 1;
+	}}
+}}
+"""
+
+        def header(actor, args):
+            return f"""#ifndef {actor.upper()}_{n}_H
+#define {actor.upper()}_{n}_H
+    #include <hls_stream.h>
+    #include "my_types_{n}.h"
+    #include "layer_sizes_{n}.h"
+    using namespace hls;
+    void {actor}_{n}({args});
+#endif
+"""
+        pe_args = (f"stream<{window}> &input_0, stream<{out_word}> &output_0, stream<{weights}> &weight_{n}_r, "
+                   f"stream<{biases}> &bias_{n}_r")
+        files = {f"weight_{n}.h": header("weight", f"stream<{weights}> &weight_{n}_r"),
+                 f"weight_{n}.cpp": source("weight", weights, wrows),
+                 f"bias_{n}.h": header("bias", f"stream<{biases}> &bias_{n}_r"),
+                 f"bias_{n}.cpp": source("bias", biases, brows),
+                 f"pe_{n}.h": header("pe", pe_args)}
+        fabric = ("#pragma HLS BIND_OP variable=prod op=mul impl=fabric\n"
+                  if int(coeff_bits) <= FABRIC_MAX_WEIGHT_BITS else "")
+        files[f"pe_{n}.cpp"] = f"""#include "stream_width_convert.h"
+#include "pe_{n}.h"
+
+// {nw} window word(s) of {kk * s} values per output word of {p} channels, {lanes} products per word.
+// Each product is cast to ACT_mac as in the folded pe; ACT_mac wraps, so the sum order does not change the result.
+void pe_{n}({pe_args}) {{
+#pragma HLS INTERFACE ap_ctrl_none port=return
+	ACT_mac acc[{p}];
+#pragma HLS ARRAY_PARTITION variable=acc complete
+	int u = 0;                                                 // window word of the current output word
+	for (int it = 0; it < out_s_h_{t} * out_s_w_{t} * {rows}; it++) {{
+		// flushable: the last iterations of an image drain before the next call starts (the default style
+		// let the next image overlap the drain and corrupted it in cosim, IMPROVEMENTS.md 3e)
+#pragma HLS PIPELINE II=1 style=flp
+		{biases} b = 0;
+		if (u == 0) b = bias_{n}_r.read();
+		const {window} win = input_0.read();
+		const {weights} w = weight_{n}_r.read();
+		{out_word} o;
+		for (int q = 0; q < {p}; q++) {{
+#pragma HLS UNROLL
+			ACT_mac sum = 0;
+			for (int m = 0; m < {m}; m++) {{
+#pragma HLS UNROLL
+				ACT_mac prod = get_lane<{act}, {kk * s}>(win, {win_lane}) * get_lane<{coeff}, {lanes}>(w, {w_lane});
+{fabric}				sum += prod;
+			}}
+			acc[q] = (u == 0 ? (ACT_mac)get_lane<{coeff}, {p}>(b, q) : acc[q]) + sum;
+			set_lane<{out}, {p}>(o, q, ({out})acc[q]);
+		}}
+		if (u == {nw - 1}) output_0.write(o);
+		u = u == {nw - 1} ? 0 : u + 1;
+	}}
+}}
+"""
+        for name, text in files.items():
+            open(os.path.join(path_cpp, name), "w").write(text)
+
+        # CAL: the same ports, wider
+        cal_path = os.path.join(path_cal, f"pe_{n}.cal")
+        cal = open(cal_path).read()
+        bits = {port: int(b) for b, port in re.findall(r"int\(size=(\d+)\) (\w+)", cal)}
+        cbits = int(coeff_bits)
+        sizes = {"input_0": bits["input_0"] * kk * s, "output_0": bits["output_0"] * p,
+                 f"weight_{n}_r": cbits * lanes, f"bias_{n}_r": cbits * p}
+        for port, size in sizes.items():
+            cal = re.sub(r"int\(size=\d+\) " + port + r"\b", f"int(size={size}) {port}", cal)
+        open(cal_path, "w").write(cal)
+        for actor in ("weight", "bias"):
+            path = os.path.join(path_cal, f"{actor}_{n}.cal")
+            port = f"{actor}_{n}_r"
+            text = re.sub(r"int\(size=\d+\) " + port + r"\b", f"int(size={sizes[port]}) {port}", open(path).read())
+            open(path, "w").write(text)
+
     # generate line_buffer_X.h file
     def generate_line_buffer_h_HLS(self, path):
 
