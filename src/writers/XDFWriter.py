@@ -322,10 +322,7 @@ class XDFWriter():
 
                         src_node_name = self.get_node_name_in_writer_list_from_its_output_id(
                             self.node_list, writer_node.map_of_in_elements[input_name])
-                        
-                        # a Conv writes its output from its pe actor
-                        if next(n.operation for n in self.node_list if n.name == src_node_name) == "Conv":
-                            src_node_name = "pe_" + src_node_name
+
                         src = src_node_name
                         src_port = "output_0"
                         dst = writer_node.name
@@ -517,9 +514,9 @@ class XDFWriter():
         for node in node_list:
 
             # if the node has its output name equal to the one searched,
-            # then return the node name
+            # then return the actor that writes it: a Conv writes its output from its pe actor
             if (searched_id == node.map_of_out_elements["output_0"]):
-                return node.name
+                return "pe_" + node.name if node.operation == "Conv" else node.name
 
         # exact match only: a substring test could pick a tensor whose name contains this one
         raise ValueError(f"No layer writes tensor {searched_id}")
