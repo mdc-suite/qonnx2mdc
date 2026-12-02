@@ -323,6 +323,12 @@ def skip_fifo_depths(model, default=64):
     return depths
 
 
+def skip_fifo_words(depths, simd, default=64):
+    """skip_fifo_depths in stream words of the parallel design: {(add, tensor): depth in values} with the Add
+    reading `simd[add]` values per word; rounded up to a power of two, at least `default`."""
+    return {(add, t): max(default, 1 << (-(-d // simd.get(add, 1)) - 1).bit_length()) for (add, t), d in depths.items()}
+
+
 def report(rows, clock_mhz=CLOCK_MHZ):
     """Table of the actors, slowest first, and the throughput the slowest one allows."""
     rows = sorted(rows, key=lambda r: -r["cycles"])

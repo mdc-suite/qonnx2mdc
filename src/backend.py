@@ -3,10 +3,12 @@
 # Authors: Francesco Ratto, Federico Manca (federico.manca@unica.it)
 
 import json
+import math
 import re
 import numpy as np
 import os
 from datetime import datetime
+from onnx import helper
 from writers.Initializer import Initializer
 
 from writers import mapping        # ONNX op type -> layer writer class
@@ -14,11 +16,15 @@ from writers.XDFWriter import XDFWriter
 from writers.TCLWriter import TCLWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
 from perf_model import (CLOCK_MHZ, actor_cycles, choose_lanes, choose_parallel, parallel_cycles, report,
-                        skip_fifo_depths)
+                        skip_fifo_depths, skip_fifo_words)
 
 
 
-def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock_mhz = CLOCK_MHZ, simd = None):
+def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock_mhz = CLOCK_MHZ, simd = None,
+            parallel = None):
+    """`parallel`: None writes today's actors (one value per stream word); True writes the parallel design
+    (IMPROVEMENTS.md, step 3) with the (S, P) of choose_parallel for the period; a dict {node name: (S, P)}
+    writes it with those widths ((1, 1) for a node not in it)."""
 
     if path_output:
         # Specify the output path
@@ -92,36 +98,55 @@ def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock
 
     init = Initializer(qonnx_model)
 
+    # cycles per image of every actor; the slowest one sets the throughput. The period is the target
+    # (target_fps), else today's slowest actor.
+    unrolled_rows = actor_cycles(qonnx_model)
+    period = int(clock_mhz * 1e6 / target_fps) if target_fps else max(r["cycles"] for r in unrolled_rows)
     writeJson(qonnx_model,output_path + "/json.json", init)
+    with open(output_path + "/json.json") as f:
+        types = json.load(f)
+    bits = {n: (t["INPUT"][0], t.get("COEFF", [0])[0]) for n, t in types.items() if "INPUT" in t}
+    widths = choose_parallel(qonnx_model, period, bits)
+    if parallel is True:
+        parallel = widths
+    elif parallel is not None:
+        widths = {n.name: parallel.get(n.name, (1, 1)) for n in qonnx_model.graph.node if n.name in widths}
+    if parallel is not None:
+        # the (S, P) each layer is generated with
+        with open(output_path + "/json.json") as f:
+            data = json.load(f)
+        for name, (s, p) in widths.items():
+            data[name]["PARALLEL"] = [s, p]
+        with open(output_path + "/json.json", "w") as f:
+            json.dump(data, f, indent=4)
     with open(output_path + "/json.json", "r") as json_file:
         json_data = json.load(json_file)
 
 
-    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path, clock_mhz, simd)
+    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path, clock_mhz, simd, parallel)
 
-    # cycles per image of every actor; the slowest one sets the throughput. The lanes chosen for the
-    # period (target_fps, else the slowest actor) are a report only: the generated pes are not folded yet.
-    # The parallel design (S values per word, P lanes, parallel window) is the planned step 3, also a report.
-    unrolled_rows = actor_cycles(qonnx_model)
-    period = int(clock_mhz * 1e6 / target_fps) if target_fps else max(r["cycles"] for r in unrolled_rows)
+    # The lanes chosen for the period are a report only: the folded pes are not generated.
     unrolled = report(unrolled_rows, clock_mhz)
     folded = report(actor_cycles(qonnx_model, choose_lanes(qonnx_model, period)), clock_mhz)
-    parallel = report(parallel_cycles(qonnx_model, choose_parallel(qonnx_model, period)), clock_mhz)
+    par_report = report(parallel_cycles(qonnx_model, widths), clock_mhz)
     with open(os.path.join(output_path, "perf_report.txt"), "w") as f:
-        f.write("fully unrolled pes (generated code):\n" + unrolled
+        f.write("fully unrolled pes (" + ("not generated" if parallel is not None else "generated code") + "):\n"
+                + unrolled
                 + "\n\nfolded pes (lanes chosen for the period, not generated yet):\n" + folded
-                + "\n\nparallel design (S values per word, P lanes, parallel window; planned, not generated yet):\n"
-                + parallel + "\n")
+                + "\n\nparallel design (S values per word, P lanes, parallel window; "
+                + ("generated" if parallel is not None else "planned, not generated yet") + "):\n"
+                + par_report + "\n")
     print("unrolled: " + unrolled.splitlines()[-1])
     print("folded:   " + folded.splitlines()[-1])
-    print("parallel: " + parallel.splitlines()[-1])
+    print("parallel: " + par_report.splitlines()[-1])
 
     generate_SYNTH_files(path_hls)
 
 
 def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output_path, clock_mhz=CLOCK_MHZ,
-                         simd=None):
-    """`simd`: {node name: S values per stream word} for the actors written with S > 1 (default 1)."""
+                         simd=None, parallel=None):
+    """`simd`: {node name: S values per stream word} for the element-wise actors written with S > 1 (default 1).
+    `parallel`: {node name: (S, P)}, every layer written for the parallel design (see `backend`)."""
     # Load the ONNX model
     
     
@@ -150,6 +175,8 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
                 """
 
     writer_list = []
+    bypass = set()
+    produced, consumed = {}, {}         # stream words of the parallel design, see XDFWriter
     for node in onnx_model.graph.node:
         writer_function = mapping.get(node.op_type)
         if writer_function is None:
@@ -160,15 +187,41 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
         Writer = writer_function(node, onnx_model, init, json_file, types_file, size_file)
         Writer.write_CAL(path_cal)
         Writer.write_HLS(path_writers_cpp)
-        Writer.apply_simd(path_cal, path_writers_cpp, (simd or {}).get(node.name, 1))
+        if parallel is None:
+            Writer.apply_simd(path_cal, path_writers_cpp, (simd or {}).get(node.name, 1))
+        else:
+            s, p = parallel.get(node.name, (1, 1))
+            first, last = write_parallel(Writer, onnx_model, s, p, path_cal, path_writers_cpp)
+            if first == "pe_" + node.name:
+                bypass.add(node.name)
+            lanes = p if node.op_type in ("Conv", "Gemm") else s
+            cal = open(os.path.join(path_cal, last + ".cal")).read()
+            bits = int(re.search(r"int\(size=(\d+)\) output_0", cal).group(1)) // lanes
+            produced[last] = (lanes, bits, math.prod(onnx_model.get_tensor_shape(node.output[0])))
+            consumed[first] = s
         writer_list.append(Writer)
 
-         
+    depths = skip_fifo_depths(onnx_model)
+    words = None
+    if parallel is not None:
+        # network input and output: one value per word
+        produced[""] = (1, json_file[str(init.net_input)]["INPUT"][0],
+                        math.prod(onnx_model.get_tensor_shape(onnx_model.graph.input[0].name)))
+        consumed[""] = 1
+        words = (produced, consumed)
+        # the skip FIFO of a residual Add holds words of S values of that Add
+        depths = skip_fifo_words(depths, {n: sp[0] for n, sp in parallel.items()})
 
-    XDFWriter_ = XDFWriter(writer_list, path_cal, skip_fifo_depths(onnx_model))
+    XDFWriter_ = XDFWriter(writer_list, path_cal, depths, bypass, words)
+    for converter in XDFWriter_.converters:
+        os.makedirs(os.path.join(path_cpp, converter.name), exist_ok=True)
+        converter.write_CAL(path_cal)
+        converter.write_HLS(os.path.join(path_cpp, converter.name))
 
-    TCLWriter_ = TCLWriter(writer_list, output_path, clock_mhz)
+    TCLWriter_ = TCLWriter(writer_list + XDFWriter_.converters, output_path, clock_mhz)
 
+    # shortcut: the testbench still writes one value per word (and does not compile, issue X3);
+    # fix it with X3
     TestBenchCppWriter_ = TestBenchCppWriter(writer_list, path_cpp)
 
     with open(types_file, "a") as new_file:
@@ -179,6 +232,33 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
         new_file.write(tmp_end)   
 
         
+def write_parallel(writer, model, s, p, path_cal, path_cpp):
+    """Rewrite the actors of one layer for the parallel design with S values per input word and P output
+    channels per word (Conv, Gemm). Returns the actor that reads the layer input and the one that writes
+    its output."""
+    node, name = writer.node, writer.name
+    if node.op_type == "Conv":
+        attrs = {a.name: helper.get_attribute_value(a) for a in node.attribute}
+        ci = model.get_tensor_shape(node.input[0])[1]
+        co = model.get_tensor_shape(node.output[0])[1]
+        dw = attrs.get("group", 1) == ci == co and ci > 1
+        # a 1x1 stride 1 Conv without padding and without replay reads the producer's words directly
+        writer.bypass = (attrs["kernel_shape"] == [1, 1] and attrs.get("strides", [1, 1]) == [1, 1]
+                         and not any(attrs.get("pads", [0])) and (dw or p == co))
+        if not writer.bypass:
+            writer.write_parallel_line_buffer(path_cal, path_cpp, s, 1 if dw else co // p)
+        writer.write_parallel_pe(path_cal, path_cpp, s, p)
+        return ("pe_" if writer.bypass else "line_buffer_") + name, "pe_" + name
+    if node.op_type == "Gemm":
+        writer.write_parallel(path_cal, path_cpp, s, p)
+        return name, name
+    if node.op_type == "MaxPool":
+        writer.write_parallel(path_cal, path_cpp, s)
+        return "line_buffer_" + name.replace("MaxPool", "mp"), name
+    writer.apply_simd(path_cal, path_cpp, s)
+    return name, name
+
+
 def parse_value(value_str):
     import re
     if value_str == "BINARY":

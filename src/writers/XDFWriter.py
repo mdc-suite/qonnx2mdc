@@ -6,17 +6,26 @@
 
 import os
 
+from .WidthConverterWriter import WidthConverterWriter
+
 #--------------------------------------------------------------------------
 # HLS WRITER OBJECT CLASS
 
 class XDFWriter():
 
-    def __init__(self, writer_node_list, path, buffer_sizes=None):
+    def __init__(self, writer_node_list, path, buffer_sizes=None, bypass=(), words=None):
 
         self.node_list = writer_node_list
         self.path = path
         # {(dst actor, input tensor name): FIFO depth}, written as the MDC bufferSize attribute of the connection
         self.buffer_sizes = buffer_sizes or {}
+        # parallel design (IMPROVEMENTS.md, step 3g): Convs whose pe reads the producer directly (no line
+        # buffer), and the stream words of every actor: words = ({producer actor: (values per word, bits per
+        # value, values per image)}, {consumer actor: values per word}); "" is the network input or output.
+        # A connection whose two ends use different words gets a width converter, listed in self.converters.
+        self.bypass = set(bypass)
+        self.words = words
+        self.converters = []
 
         # recover data from reader node
         self.mapping_names_to_ids()
@@ -31,11 +40,11 @@ class XDFWriter():
         # return the prefix of the XDF file
         prefix_XDF_file = self.get_XDF_prefix()
 
+        # connections first: they create the width converters, which are instances too
+        connections_XDF_file = self.get_XDF_connections()
+
         # return the instances of the XDF file
         instances_XDF_file = self.get_XDF_instances()
-
-        # return connections of the XDF file
-        connections_XDF_file = self.get_XDF_connections()
 
         # return the ending of the xDF file
         ending_XDF_file = self.get_XDF_ending()
@@ -150,15 +159,37 @@ class XDFWriter():
             if (writer_node.operation == "Conv"):
                 # create instance of line buffer
                 id_buffer = "line_buffer_" + writer_node.name
-                instances += template.format(id_buffer, id_buffer)
+                if writer_node.name not in self.bypass:
+                    instances += template.format(id_buffer, id_buffer)
             elif (writer_node.operation == "MaxPool"):
                 # create instance of line buffer
                 id_buffer = "line_buffer_" + writer_node.name
                 id_buffer = id_buffer.replace("MaxPool", "mp")
                 instances += template.format(id_buffer, id_buffer)
             
+        for converter in self.converters:
+            instances += template.format(converter.name, converter.name)
+
         # return instances
         return instances
+
+    def link(self, dst, dst_port, src, src_port):
+        """Connection src.src_port -> dst.dst_port, through a width converter where the words differ."""
+        template = """
+    <Connection dst="{}" dst-port="{}" src="{}" src-port="{}"/>"""
+        if src.startswith("line_buffer_") and src[len("line_buffer_"):] in self.bypass:
+            return ""
+        if dst.startswith("line_buffer_") and dst[len("line_buffer_"):] in self.bypass:
+            dst = "pe_" + dst[len("line_buffer_"):]
+        if self.words:
+            produced, consumed = self.words
+            if src in produced and dst in consumed and produced[src][0] != consumed[dst]:
+                lanes, bits, total = produced[src]
+                name = "convert_{}_{}".format(src or "input", dst or "output")
+                self.converters.append(WidthConverterWriter(name, "ap_uint<{}>".format(bits), lanes,
+                                                            consumed[dst], total))
+                return template.format(name, "input_0", src, src_port) + template.format(dst, dst_port, name, "output_0")
+        return template.format(dst, dst_port, src, src_port)
 
     # generate XDF connections
     # generate XDF connections
@@ -192,7 +223,7 @@ class XDFWriter():
                     dst = "line_buffer_" + writer_node.name
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
 
                     # buffer -> input
                     src = "line_buffer_" + writer_node.name
@@ -200,7 +231,7 @@ class XDFWriter():
                     dst = "pe_" + writer_node.name
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
 
                 # if not, still use a similar but specific procedure
                 else:
@@ -214,7 +245,7 @@ class XDFWriter():
                     dst = "line_buffer_" + writer_node.name
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
 
                     # buffer -> input
                     src = "line_buffer_" + writer_node.name
@@ -222,7 +253,7 @@ class XDFWriter():
                     dst = "pe_" + writer_node.name
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
 
                 # weight -> input
                 src = "weight_" + writer_node.name
@@ -230,7 +261,7 @@ class XDFWriter():
                 dst = "pe_" +writer_node.name
                 dst_port = "weight_" + writer_node.name +"_r"
 
-                connections += template.format(dst, dst_port, src, src_port)
+                connections += self.link(dst, dst_port, src, src_port)
 
                 # bias -> input
                 src = "bias_" + writer_node.name
@@ -238,7 +269,7 @@ class XDFWriter():
                 dst = "pe_" +writer_node.name
                 dst_port = "bias_" + writer_node.name +"_r"
 
-                connections += template.format(dst, dst_port, src, src_port)
+                connections += self.link(dst, dst_port, src, src_port)
 
             # if the node is a MaxPool one, still use a specific procedure
             elif (writer_node.operation == "MaxPool"):
@@ -253,7 +284,7 @@ class XDFWriter():
                     dst = dst.replace("MaxPool","mp")
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
 
                     # buffer -> input
                     src = "line_buffer_" + writer_node.name
@@ -262,7 +293,7 @@ class XDFWriter():
                     dst = writer_node.name
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
             # if the node is a MaxPool one, still use a specific procedure
                 # if not, still use a specific procedure
                 else:
@@ -277,7 +308,7 @@ class XDFWriter():
                     dst = dst.replace("MaxPool","mp")
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
 
                     # buffer -> input
                     src = "line_buffer_" + writer_node.name
@@ -286,7 +317,7 @@ class XDFWriter():
                     dst = writer_node.name
                     dst_port = "input_0"
 
-                    connections += template.format(dst, dst_port, src, src_port)
+                    connections += self.link(dst, dst_port, src, src_port)
 
             # other nodes
             #   there can be layers with more than one input
@@ -315,7 +346,7 @@ class XDFWriter():
                         dst = writer_node.name
                         dst_port = input_name 
 
-                        connections += template.format(dst, dst_port, src, src_port)
+                        connections += self.link(dst, dst_port, src, src_port)
 
                     # otherwise apply another procedure
                     else:
@@ -328,7 +359,7 @@ class XDFWriter():
                         dst = writer_node.name
                         dst_port = input_name 
 
-                        connections += template.format(dst, dst_port, src, src_port)
+                        connections += self.link(dst, dst_port, src, src_port)
 
         # make final connections:
 
@@ -346,7 +377,7 @@ class XDFWriter():
         if ("MaxPool" in self.node_list[index_last_node].name):
             src_port = src_port 
 
-        connections += template.format(dst, dst_port, src, src_port)
+        connections += self.link(dst, dst_port, src, src_port)
 
         for (dst, tensor), depth in self.buffer_sizes.items():
             # the port of that tensor (the writers prefix the names with _ and replace / and .)

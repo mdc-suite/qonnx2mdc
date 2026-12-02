@@ -182,13 +182,10 @@ class TCLWriter():
 
         add_files line_buffer_{}.h"""
                 
-                # fill template with name of the project
-                prjset_TCL_file += line_buff_template.format(id, id, id, id)
-                
-                id1 = "line_buffer_"
-                id1 += id
-                
-                prjset_TCL_file += self.get_TCL_body(id,id1)
+                # a Conv of the parallel design whose pe reads the producer directly has no line buffer
+                if not getattr(writer_node, "bypass", False):
+                    prjset_TCL_file += line_buff_template.format(id, id, id, id)
+                    prjset_TCL_file += self.get_TCL_body(id, "line_buffer_" + id)
                 
                 
             

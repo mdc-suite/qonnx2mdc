@@ -18,7 +18,24 @@ CLI = os.path.join(os.path.dirname(__file__), "..", "src", "qonnx2mdc.py")
 def test_help():
     r = subprocess.run([sys.executable, CLI, "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "usage:" in r.stdout, r.stderr[-500:]
-    assert "--target-fps" in r.stdout and "--clock-mhz" in r.stdout
+    assert "--target-fps" in r.stdout and "--clock-mhz" in r.stdout and "--parallel" in r.stdout
+
+
+def test_parallel_flag():
+    """--parallel writes the parallel design: the (S, P) of every layer in the json."""
+    import json
+    import tempfile
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_parallel_backend import build_pool
+    with tempfile.TemporaryDirectory() as tmp:
+        model = os.path.join(tmp, "m.onnx")
+        build_pool(model)
+        r = subprocess.run([sys.executable, CLI, model, os.path.join(tmp, "out"), "--parallel", "--target-fps", "1e6"],
+                           capture_output=True, text=True, cwd=os.path.join(os.path.dirname(__file__), "..", "src"))
+        assert r.returncode == 0, r.stderr[-1000:]
+        sizes = json.load(open(os.path.join(tmp, "out", "example_output", "json.json")))
+        assert sizes["Conv_1"]["PARALLEL"][1] > 1, sizes["Conv_1"]
+        assert "pe_Conv_1" in open(os.path.join(tmp, "out", "example_output", "perf_report.txt")).read()
 
 
 def test_no_tensorflow_needed():
@@ -30,5 +47,6 @@ def test_no_tensorflow_needed():
 
 if __name__ == "__main__":
     test_help()
+    test_parallel_flag()
     test_no_tensorflow_needed()
     print("PASS")

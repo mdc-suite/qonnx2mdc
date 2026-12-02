@@ -18,6 +18,9 @@ def main():
                         help='images per second the folded pes must reach (default: the slowest actor)')
     parser.add_argument('--clock-mhz', type=float, default=100,
                         help='clock of the HLS synthesis and of the performance report (default: 100)')
+    parser.add_argument('--parallel', action='store_true',
+                        help='generate the parallel design (S values per stream word, P output channels per word), '
+                             'with the widths chosen for the target fps (default: one value per word)')
     args = parser.parse_args()
 
     path1 = args.path1
@@ -28,7 +31,7 @@ def main():
     model = frontend(path1, path2)
 
     print("------------ Backend -----------")
-    backend(path2, model, args.target_fps, args.clock_mhz)
+    backend(path2, model, args.target_fps, args.clock_mhz, parallel=True if args.parallel else None)
 
 if __name__ == "__main__":
     main()
