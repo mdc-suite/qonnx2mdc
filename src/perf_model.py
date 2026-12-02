@@ -48,10 +48,6 @@ CLOCK_MHZ = 100           # the 10 ns clock of the TCL writer
 LB_READ_OVERHEAD = 6
 LB_READ_OVERHEAD_PIPELINED = 25
 LB_WRITE_OVERHEAD = 3
-# planned parallel pe (IMPROVEMENTS.md, step 3): cycles per output pixel on top of its word loop.
-# shortcut: an estimate, replace it by the cosim of the new pe (step 3e). The parallel line buffer has no
-# overhead per pixel (cosim, step 3d)
-PAR_PIXEL_OVERHEAD = 2
 
 
 def _attrs(node):
@@ -218,9 +214,10 @@ def _par_rows(model, node, s, p):
         if op == "MaxPool":
             return rows + [_row(node.name, node, pixels * (ci // s), simd=s)]
         products = kh * kw * s * (1 if dw else p)      # depthwise: each channel only its own window
+        # the parallel line buffer and pe take one cycle per word, with no overhead per pixel (cosim, 3d and 3e)
         return rows + [_row("weight_" + node.name, node, pixels * words, simd=s),
                        _row("bias_" + node.name, node, pixels * (ci // s if dw else groups), simd=s),
-                       _row("pe_" + node.name, node, pixels * (words + PAR_PIXEL_OVERHEAD),
+                       _row("pe_" + node.name, node, pixels * words,
                             macs=pixels * kh * kw * (1 if dw else ci // g) * co, lanes=s if dw else p,
                             mults=products, simd=s)]
     if op == "Gemm":
