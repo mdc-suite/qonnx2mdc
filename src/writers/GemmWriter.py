@@ -6,9 +6,11 @@
 
 import re
 import os
+import shutil
 from onnx import helper
 
-from .HLSWriter import HLSWriter, type_tag
+from .ConvWriter import FABRIC_MAX_WEIGHT_BITS
+from .HLSWriter import STREAM_WORD_H, HLSWriter, type_tag
 
 #no buffers
 class GemmWriter(HLSWriter):
@@ -327,6 +329,102 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
         with open(os.path.join(path, name_file), "w") as new_file:
 
             new_file.write(content_file)
+
+    def write_parallel(self, path_cal, path_cpp, s, p):
+        """Rewrite this Gemm for the parallel design (IMPROVEMENTS.md, step 3f): a 1x1 Conv on a 1x1 image.
+
+        Input words of S values (value u * S + l at lane l of word u), output words of P values (output channel
+        r * P + q at lane q of word r). One pipelined loop over the Co/P output words times the Ci/S input
+        words: S * P products into P accumulators per cycle. The input words are read during the first
+        output word and kept for the others. Weights and bias are ROMs inside the actor, as today.
+        """
+        n, t = self.name, type_tag(self.name)
+        w = self.init.parameters_values["_" + self.node.input[1]]
+        w = w.T if self.gemm_transB else w                                         # [Ci, Co]
+        ci, co = w.shape
+        assert ci % s == 0 and co % p == 0, f"{n}: S = {s} must divide {ci} inputs, P = {p} must divide {co} outputs"
+        cw, groups = ci // s, co // p
+        bias = self.init.parameters_values["_" + self.node.input[2]]
+        # row r * CW + u: lane q * S + l = w[u * S + l][r * P + q]
+        wrows = w.reshape(cw, s, groups, p).transpose(2, 0, 3, 1).reshape(groups * cw, p * s)
+        brows = bias.reshape(groups, p)
+        _, in_bits, _, out_bits, _, coeff_bits = self.get_my_size()
+        assert s * p * int(coeff_bits) <= 4096, f"{n}: a {s * p * int(coeff_bits)}-bit weight row exceeds AP_INT_MAX_W"
+
+        h_path = os.path.join(path_cpp, n + ".h")
+        header = open(h_path).read()
+        act = re.search(r"stream\s*<\s*(\w+)\s*>\s*&\s*input_0", header).group(1)
+        out, coeff = f"ACT_{t}", f"COEFF_{t}"
+        in_word, out_word = f"WORD{s}_{act}", f"WORD{p}_{out}"
+        args = f"stream<{in_word}> &input_0, stream<{out_word}> &output_0"
+        open(h_path, "w").write(re.sub(r"void\s+" + n + r"\s*\(.*?\)\s*;", f"void {n}({args});", header, flags=re.S))
+        types_path = os.path.join(path_cpp, f"my_types_{n}.h")
+        types = open(types_path).read()
+        i = types.rindex("#endif")
+        open(types_path, "w").write(types[:i] + f"""    #include <ap_int.h>
+    typedef ap_uint<{s} * {act}::width> {in_word};
+    typedef ap_uint<{p} * {out}::width> {out_word};
+""" + types[i:])
+        shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
+
+        def rom(name, values):
+            text = ",\n".join("\t{" + ", ".join(repr(float(v)) for v in r) + "}" for r in values)
+            return (f"\tstatic const {coeff} {name}[{len(values)}][{len(values[0])}] = {{\n{text}}};\n"
+                    f"#pragma HLS ARRAY_RESHAPE variable={name} complete dim=2\n")
+
+        # with one output word no input word is needed twice: no buffer
+        if groups > 1:
+            buffer = f"\t{in_word} buf[{cw}];\n"
+            get = f"""		{in_word} x;
+		if (r == 0) {{
+			x = input_0.read();
+			buf[u] = x;
+		}} else {{
+			x = buf[u];
+		}}
+"""
+        else:
+            buffer, get = "", f"\t\tconst {in_word} x = input_0.read();\n"
+        fabric = ("#pragma HLS BIND_OP variable=prod op=mul impl=fabric\n"
+                  if int(coeff_bits) <= FABRIC_MAX_WEIGHT_BITS else "")
+        open(os.path.join(path_cpp, n + ".cpp"), "w").write(f"""#include "stream_width_convert.h"
+#include "{n}.h"
+using namespace hls;
+
+// {cw} input words of {s} values, {groups} output words of {p} values, {s * p} products per cycle.
+// ACT_mac is the exact accumulator, so the sum order does not change the result.
+void {n}({args}) {{
+#pragma HLS INTERFACE ap_ctrl_none port=return
+{rom("weight", wrows)}{rom("bias", brows)}{buffer}	ACT_mac acc[{p}];
+#pragma HLS ARRAY_PARTITION variable=acc complete
+	int u = 0, r = 0;                                          // input word, output word
+	for (int it = 0; it < {groups * cw}; it++) {{
+		// flushable: the next image must not overlap the drain of this one (issue W12)
+#pragma HLS PIPELINE II=1 style=flp
+{get}		{out_word} o;
+		for (int q = 0; q < {p}; q++) {{
+#pragma HLS UNROLL
+			ACT_mac sum = 0;
+			for (int l = 0; l < {s}; l++) {{
+#pragma HLS UNROLL
+				ACT_mac prod = get_lane<{act}, {s}>(x, l) * weight[it][q * {s} + l];
+{fabric}				sum += prod;
+			}}
+			acc[q] = (u == 0 ? (ACT_mac)bias[r][q] : acc[q]) + sum;
+			set_lane<{out}, {p}>(o, q, ({out})acc[q]);
+		}}
+		if (u == {cw - 1}) output_0.write(o);
+		r = u == {cw - 1} ? r + 1 : r;
+		u = u == {cw - 1} ? 0 : u + 1;
+	}}
+}}
+""")
+        cal_path = os.path.join(path_cal, n + ".cal")
+        cal = open(cal_path).read()
+        for port, k in (("input_0", s), ("output_0", p)):
+            cal = re.sub(r"int\(size=(\d+)\) " + port + r"\b",
+                         lambda m: f"int(size={int(m.group(1)) * k}) {port}", cal)
+        open(cal_path, "w").write(cal)
 
     # generate a "my tipes" file
     def generate_my_types_h(self, path):
