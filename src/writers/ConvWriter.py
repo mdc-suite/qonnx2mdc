@@ -618,6 +618,7 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         assert ci % s == 0, f"{n}: S = {s} does not divide {ci} input channels"
         act = "ACT_in" if self.is_Input_prev() else "ACT_" + type_tag(self.prev_layers[0].name)
         word, window = f"WORD{s}_{act}", f"WINDOW_{n}"
+        lb = "line_buffer_" + n.replace("MaxPool", "mp")         # the line buffer actor of a MaxPool is line_buffer_mp_N
 
         types_path = os.path.join(path_cpp, f"my_types_{n}.h")
         types = open(types_path).read()
@@ -627,26 +628,26 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
     typedef ap_uint<{kh * kw * s} * {act}::width> {window};     // K_h x K_w x S values
 """ + types[i:])
         shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
-        with open(os.path.join(path_cpp, f"line_buffer_{n}.h"), "w") as f:
-            f.write(f"""#ifndef LINE_BUFFER_{n}_H
-#define LINE_BUFFER_{n}_H
+        with open(os.path.join(path_cpp, f"{lb}.h"), "w") as f:
+            f.write(f"""#ifndef {lb.upper()}_H
+#define {lb.upper()}_H
     #include <hls_stream.h>
     #include "my_types_{n}.h"
     #include "layer_sizes_{n}.h"
     using namespace hls;
-    void line_buffer_{n}(stream<{word}> &input_0, stream<{window}> &output_0);
+    void {lb}(stream<{word}> &input_0, stream<{window}> &output_0);
 #endif
 """)
-        with open(os.path.join(path_cpp, f"line_buffer_{n}.cpp"), "w") as f:
+        with open(os.path.join(path_cpp, f"{lb}.cpp"), "w") as f:
             f.write(f"""#include "stream_width_convert.h"
-#include "line_buffer_{n}.h"
+#include "{lb}.h"
 
 // {s} channels per input word; per output pixel {replays} x {ci // s} window words of {kh}x{kw}x{s} values.
 // One pipelined loop over the image: each cycle sends a window word when the window of the current
 // output pixel is complete, else reads one input word (a padding position stores 0, reads nothing).
 // Column x of a row is kept in bank x % K_w at address x / K_w; banks and addresses are counters,
 // so the loop has no division.
-void line_buffer_{n}(stream<{word}> &input_0, stream<{window}> &output_0) {{
+void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 #pragma HLS INTERFACE ap_ctrl_none port=return
 	const int CW = {ci // s};                                  // words per pixel
 	const int HP = in_s_h_{t} + 2 * pad_h_{t};                 // padded size
@@ -709,7 +710,7 @@ void line_buffer_{n}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 	}}
 }}
 """)
-        cal_path = os.path.join(path_cal, f"line_buffer_{n}.cal")
+        cal_path = os.path.join(path_cal, f"{lb}.cal")
         cal = open(cal_path).read()
         bits = int(re.search(r"int\(size=(\d+)\) input_0", cal).group(1))
         cal = re.sub(r"int\(size=\d+\) input_0", f"int(size={bits * s}) input_0", cal)

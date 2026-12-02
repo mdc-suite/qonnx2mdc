@@ -9,10 +9,77 @@ import re
 from onnx import helper
 
 
+from .ConvWriter import ConvWriter
 from .HLSWriter import HLSWriter, type_tag
 
 #buffers
 class MaxPoolWriter(HLSWriter):
+
+    # the parallel line buffer of a Conv (step 3d) only uses what every layer writer has
+    write_parallel_line_buffer = ConvWriter.write_parallel_line_buffer
+
+    def write_parallel(self, path_cal, path_cpp, s):
+        """Rewrite the line buffer and this MaxPool for S channels per stream word (IMPROVEMENTS.md, step 3f).
+
+        The line buffer sends one window word of K_h x K_w x S values of the previous layer's type per output
+        pixel and channel word. The MaxPool takes the max of each lane over the window and casts it to its own
+        type, one output word of S channels per window word. The cast is monotonic, so this equals today's
+        cast-then-max. One pipelined loop, II 1.
+        """
+        n, t = self.name, type_tag(self.name)
+        kh, kw = self.kernel
+        ci = self.model.get_tensor_shape(self.node.input[0])[1]
+        self.write_parallel_line_buffer(path_cal, path_cpp, s, 1)
+        act = "ACT_in" if self.is_Input_prev() else "ACT_" + type_tag(self.prev_layers[0].name)
+        out, window, out_word = f"ACT_{t}", f"WINDOW_{n}", f"WORD{s}_ACT_{t}"
+        types_path = os.path.join(path_cpp, f"my_types_{n}.h")
+        types = open(types_path).read()
+        i = types.rindex("#endif")
+        open(types_path, "w").write(types[:i] + f"    typedef ap_uint<{s} * {out}::width> {out_word};\n" + types[i:])
+        args = f"stream<{window}> &input_0, stream<{out_word}> &output_0"
+        with open(os.path.join(path_cpp, n + ".h"), "w") as f:
+            f.write(f"""#ifndef {n.upper()}_H
+#define {n.upper()}_H
+    #include <hls_stream.h>
+    #include "my_types_{n}.h"
+    #include "layer_sizes_{n}.h"
+    using namespace hls;
+    void {n}({args});
+#endif
+""")
+        with open(os.path.join(path_cpp, n + ".cpp"), "w") as f:
+            f.write(f"""#include "stream_width_convert.h"
+#include "{n}.h"
+
+// per output pixel {ci // s} window words of {kh}x{kw}x{s} values, value (kh, kw, l) at lane (kh * {kw} + kw) * {s} + l
+void {n}({args}) {{
+#pragma HLS INTERFACE ap_ctrl_none port=return
+	for (int it = 0; it < out_s_h_{t} * out_s_w_{t} * {ci // s}; it++) {{
+		// flushable: the next image must not overlap the drain of this one (issue W12)
+#pragma HLS PIPELINE II=1 style=flp
+		const {window} win = input_0.read();
+		{out_word} o;
+		for (int l = 0; l < {s}; l++) {{
+#pragma HLS UNROLL
+			{act} m = get_lane<{act}, {kh * kw * s}>(win, l);
+			for (int k = 1; k < {kh * kw}; k++) {{
+#pragma HLS UNROLL
+				const {act} v = get_lane<{act}, {kh * kw * s}>(win, k * {s} + l);
+				m = v > m ? v : m;
+			}}
+			set_lane<{out}, {s}>(o, l, ({out})m);
+		}}
+		output_0.write(o);
+	}}
+}}
+""")
+        cal_path = os.path.join(path_cal, n + ".cal")
+        lb_cal = open(os.path.join(path_cal, "line_buffer_" + n.replace("MaxPool", "mp") + ".cal")).read()
+        window_bits = int(re.search(r"int\(size=(\d+)\) output_0", lb_cal).group(1))
+        cal = open(cal_path).read()
+        cal = re.sub(r"int\(size=\d+\) input_0", f"int(size={window_bits}) input_0", cal)
+        cal = re.sub(r"int\(size=(\d+)\) output_0", lambda m: f"int(size={int(m.group(1)) * s}) output_0", cal)
+        open(cal_path, "w").write(cal)
 
     def __init__(self, node, model, init, json_file, types_file, sizes_file):
 
