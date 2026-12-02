@@ -233,14 +233,33 @@ def _par_rows(model, node, s, p):
     return [_row(node.name, node, math.prod(_shape(model, node.output[0])) // s, simd=s)]
 
 
-def choose_parallel(model, period):
+# widest stream or ROM word the generated code compiles (AP_INT_MAX_W in stream_width_convert.h)
+MAX_WORD_BITS = 4096
+
+
+def _word_bits(model, node, s, p, bits):
+    """Widest word of a node at (S, P): its window or input word, and its weight word. `bits` = (input
+    bits, coefficient bits) of one value."""
+    in_bits, coeff_bits = bits
+    kk = math.prod(_attrs(node)["kernel_shape"]) if node.op_type in ("Conv", "MaxPool") else 1
+    if node.op_type == "Conv":
+        weights = kk * s * (1 if _depthwise(model, node) else p)      # depthwise: one coefficient per window value
+    else:
+        weights = s * p if node.op_type == "Gemm" else 0
+    return max(kk * s * in_bits, weights * coeff_bits)
+
+
+def choose_parallel(model, period, bits=None):
     """(S, P) of every node of the planned design for a period in cycles per image: the fewest products
     K*K*S*P, then the narrowest words, whose actors all stay within the period. A node that cannot reach
-    the period takes its fastest (S, P)."""
+    the period takes its fastest (S, P). `bits`: {node name: (input bits, coefficient bits)}; with it, no
+    word wider than MAX_WORD_BITS is chosen."""
     choice = {}
     for node in model.graph.node:
+        widths = [(s, p) for s, p in par_widths(model, node)
+                  if not bits or node.name not in bits or _word_bits(model, node, s, p, bits[node.name]) <= MAX_WORD_BITS]
         cands = [(max(r["cycles"] for r in _par_rows(model, node, s, p)),
-                  sum(r["mults"] for r in _par_rows(model, node, s, p)), s, p) for s, p in par_widths(model, node)]
+                  sum(r["mults"] for r in _par_rows(model, node, s, p)), s, p) for s, p in widths]
         if not cands:
             continue
         fits = [c for c in cands if c[0] <= period]

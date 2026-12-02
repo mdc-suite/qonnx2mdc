@@ -92,6 +92,24 @@ def test_choose():
     assert max(r["cycles"] for r in parallel_cycles(m, choose_parallel(m, 300))) <= 300
 
 
+def test_word_limit():
+    """With the bit widths, no chosen word is wider than MAX_WORD_BITS (AP_INT_MAX_W), even when the period
+    asks for the widest (S, P)."""
+    from perf_model import MAX_WORD_BITS, _word_bits
+    m = pw_dw()
+    bits = {"Conv_0": (64, 32), "Relu_0": (32, 0), "Conv_1": (64, 32)}
+    # without the bits: the fastest widths, Conv_1 at S = 16 has a 9 * 16 * 64 = 9216-bit window
+    assert choose_parallel(m, 10)["Conv_1"] == (16, 16)
+    choice = choose_parallel(m, 10, bits)
+    for node in m.graph.node:
+        s, p = choice[node.name]
+        assert _word_bits(m, node, s, p, bits[node.name]) <= MAX_WORD_BITS, (node.name, s, p)
+    # the window of the depthwise Conv_1: 9 * S * 64 bits, so S = 4 at most; its weight word 9 * S * 32
+    assert choice["Conv_1"] == (4, 4) and _word_bits(m, m.graph.node[2], 4, 4, (64, 32)) == 9 * 4 * 64
+    # Conv_0 1x1 at (8, 16): 128 coefficients of 32 bits, exactly 4096, so it stays
+    assert choice["Conv_0"] == (8, 16)
+
+
 def test_clock_mhz():
     from backend import backend
     from frontend import frontend
@@ -113,5 +131,6 @@ if __name__ == "__main__":
     test_counts()
     test_grouped()
     test_choose()
+    test_word_limit()
     test_clock_mhz()
     print("PASS")
