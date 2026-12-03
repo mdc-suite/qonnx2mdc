@@ -78,6 +78,10 @@ def port_mismatches(example_output):
         sizes = {k: int(v) for k, v in re.findall(r"#define\s+(\w+)\s+(\d+)", text)}
         for elem, count, n in re.findall(r"typedef\s+struct\s+\w+\s*\{\s*(\w+)\s+\w+\[(\w+)\];\s*\}\s*(\w+)\s*;", text):
             widths[n] = widths[elem] * sizes[count]
+        # parallel design words: ap_uint<N * T::width> (N values of T) and ap_uint<N>
+        for count, elem, n in re.findall(r"typedef\s+ap_uint<\s*(\d+)\s*\*\s*(\w+)::width\s*>\s*(\w+)\s*;", text):
+            widths[n] = int(count) * widths[elem]
+        widths.update({n: int(w) for w, n in re.findall(r"typedef\s+ap_uint<\s*(\d+)\s*>\s*(\w+)\s*;", text)})
         for name, args in re.findall(r"void\s+(\w+)\s*\(([^)]*)\)\s*;", text):
             cal_file = os.path.join(cal, name + ".cal")
             if not os.path.isfile(cal_file):
@@ -103,6 +107,24 @@ def test_cal_port_sizes_match_hls_types():
         assert not bad
 
 
+def test_cal_port_sizes_parallel_design():
+    """The same on the parallel design: S-wide words (ap_uint<N * T::width>), converters (ap_uint<N>)."""
+    from backend import backend
+    from frontend import frontend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        build_model(model_path)
+        backend(os.path.join(tmp, "out"), frontend(model_path), parallel=True, target_fps=1e7)
+        out = os.path.join(tmp, "out", "example_output")
+        assert "convert_" in open(os.path.join(out, "CAL", "XDF_file.xdf")).read()
+        bad = port_mismatches(out)
+        for b in bad:
+            print("%-28s %-12s CAL %s  HLS %s" % b)
+        assert not bad
+
+
 if __name__ == "__main__":
     test_cal_port_sizes_match_hls_types()
+    test_cal_port_sizes_parallel_design()
     print("PASS")
