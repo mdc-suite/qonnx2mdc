@@ -9,7 +9,7 @@ import os
 import shutil
 from onnx import helper
 
-from .ConvWriter import FABRIC_MAX_WEIGHT_BITS
+from .ConvWriter import FABRIC_MAX_WEIGHT_BITS, raw_rom
 from .HLSWriter import STREAM_WORD_H, HLSWriter, type_tag
 
 #no buffers
@@ -367,11 +367,6 @@ const COEFF_BBB bias[out_s_BBB] = BIAS_AAA;
 """ + types[i:])
         shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
 
-        def rom(name, values):
-            text = ",\n".join("\t{" + ", ".join(repr(float(v)) for v in r) + "}" for r in values)
-            return (f"\tstatic const {coeff} {name}[{len(values)}][{len(values[0])}] = {{\n{text}}};\n"
-                    f"#pragma HLS ARRAY_RESHAPE variable={name} complete dim=2\n")
-
         # with one output word no input word is needed twice: no buffer
         if groups > 1:
             buffer = f"\t{in_word} buf[{cw}];\n"
@@ -395,7 +390,7 @@ using namespace hls;
 // ACT_mac is the exact accumulator, so the sum order does not change the result.
 void {n}({args}) {{
 #pragma HLS INTERFACE ap_ctrl_none port=return
-{rom("weight", wrows)}{rom("bias", brows)}{buffer}	ACT_mac acc[{p}];
+{raw_rom("weight", wrows, coeff, types)}{raw_rom("bias", brows, coeff, types)}{buffer}	ACT_mac acc[{p}];
 #pragma HLS ARRAY_PARTITION variable=acc complete
 	int u = 0, r = 0;                                          // input word, output word
 	for (int it = 0; it < {groups * cw}; it++) {{
@@ -407,10 +402,10 @@ void {n}({args}) {{
 			ACT_mac sum = 0;
 			for (int l = 0; l < {s}; l++) {{
 #pragma HLS UNROLL
-				ACT_mac prod = get_lane<{act}, {s}>(x, l) * weight[it][q * {s} + l];
+				ACT_mac prod = get_lane<{act}, {s}>(x, l) * from_raw<{coeff}>(weight[it][q * {s} + l]);
 {fabric}				sum += prod;
 			}}
-			acc[q] = (u == 0 ? (ACT_mac)bias[r][q] : acc[q]) + sum;
+			acc[q] = (u == 0 ? (ACT_mac)from_raw<{coeff}>(bias[r][q]) : acc[q]) + sum;
 			set_lane<{out}, {p}>(o, q, ({out})acc[q]);
 		}}
 		if (u == {cw - 1}) output_0.write(o);

@@ -29,6 +29,15 @@ void set_lane(ap_uint<S * T::width> &word, int i, const T &v) {
     word.range((i + 1) * T::width - 1, i * T::width) = v.range();
 }
 
+// a fixed-point value from its raw bits (the weight and bias ROMs store plain integers, see raw_rom)
+template<typename T, typename R>
+T from_raw(R r) {
+#pragma HLS INLINE
+    T t;
+    t.range() = ap_uint<T::width>(r);
+    return t;
+}
+
 // read side: packs lcm(IN, OUT)/IN input words into one block
 template<typename ElemT, int IN_LANES, int OUT_LANES, int TOTAL_ELEMS>
 static void width_convert_read_blocks(hls::stream<ap_uint<IN_LANES * ElemT::width> > &input,

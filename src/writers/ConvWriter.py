@@ -34,6 +34,24 @@ def group_weights_hwc(weights, group):
 FABRIC_MAX_WEIGHT_BITS = 4
 
 
+def raw_rom(name, values, coeff, types):
+    """C declaration of a ROM of `values` in the fixed-point type `coeff` (its typedef is in `types`), stored
+    as the raw bits in plain integers, rounded half to even and saturated as the AP_RND_CONV, AP_SAT cast of a
+    literal does; the actor reads a value with from_raw<coeff>(...) (stream_width_convert.h). An initializer
+    of ap_fixed literals made g++ run out of memory on the 1.28 M coefficients of an ImageNet classifier."""
+    m = re.search(r"typedef\s+ap_(u?)fixed<\s*(\d+)\s*,\s*(-?\d+)\s*,\s*AP_RND_CONV\s*,\s*AP_SAT\s*>\s*" + coeff + r"\s*;",
+                  types)
+    assert m, f"no ap_fixed<W, I, AP_RND_CONV, AP_SAT> typedef for {coeff}"
+    unsigned, bits, integer = m.group(1) == "u", int(m.group(2)), int(m.group(3))
+    lo, hi = (0, 2 ** bits - 1) if unsigned else (-2 ** (bits - 1), 2 ** (bits - 1) - 1)
+    raw = np.clip(np.round(np.asarray(values, dtype=np.float64) * 2.0 ** (bits - integer)), lo, hi).astype(np.int64)
+    ctype = next(c for b, c in [(8, "char"), (16, "short"), (32, "int"), (64, "long long")] if bits <= b)
+    ctype = ("unsigned " if unsigned else "signed ") + ctype
+    text = ",\n".join("\t{" + ", ".join(str(v) for v in r) + "}" for r in raw)
+    return (f"\tstatic const {ctype} {name}[{raw.shape[0]}][{raw.shape[1]}] = {{\n{text}}};\n"
+            f"#pragma HLS ARRAY_RESHAPE variable={name} complete dim=2\n")
+
+
 class ConvWriter(HLSWriter):
 
     def __init__(self, node, model, init, json_file, types_file, sizes_file):
@@ -779,11 +797,6 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
         open(types_path, "w").write(types[:i] + new + types[i:])
         shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
 
-        def rom(name, values):
-            text = ",\n".join("\t{" + ", ".join(repr(float(v)) for v in r) + "}" for r in values)
-            return (f"\tstatic const {coeff} {name}[{len(values)}][{len(values[0])}] = {{\n{text}}};\n"
-                    f"#pragma HLS ARRAY_RESHAPE variable={name} complete dim=2\n")
-
         def source(actor, word, values):
             r, l = values.shape
             return f"""#include "stream_width_convert.h"
@@ -792,13 +805,13 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 // one word of {l} values per output pixel and row, rows 0 to {r - 1} in turn
 void {actor}_{n}(stream<{word}> &{actor}_{n}_r) {{
 #pragma HLS INTERFACE ap_ctrl_none port=return
-{rom("rom", values)}	int k = 0;
+{raw_rom("rom", values, coeff, types)}	int k = 0;
 	for (int it = 0; it < out_s_h_{t} * out_s_w_{t} * {r}; it++) {{
 #pragma HLS PIPELINE II=1
 		{word} w;
 		for (int i = 0; i < {l}; i++) {{
 #pragma HLS UNROLL
-			set_lane<{coeff}, {l}>(w, i, rom[k][i]);
+			set_lane<{coeff}, {l}>(w, i, from_raw<{coeff}>(rom[k][i]));
 		}}
 		{actor}_{n}_r.write(w);
 		k = k == {r - 1} ? 0 : k + 1;
