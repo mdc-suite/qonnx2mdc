@@ -25,15 +25,22 @@ class Set4D(Transformation):
                 if len(output_shape) < 4:
                     model.set_tensor_shape(node.output[0], output_shape + [1])
 
-            elif node.op_type == "MaxPool":
+            elif node.op_type in ("MaxPool", "Conv"):
                 input_shape = model.get_tensor_shape(node.input[0])
                 if input_shape is None or len(input_shape) < 4:
                     continue
+                output_shape = model.get_tensor_shape(node.output[0])
+                if node.op_type == "Conv" and output_shape is not None and len(output_shape) == 4:
+                    continue
+                # a Conv whose output a removed Reshape made 2D (a 1x1 classifier Conv): rebuild N, Co, H, W
                 attrs = {a.name: helper.get_attribute_value(a) for a in node.attribute}
-                kernel = attrs["kernel_shape"]
+                weight_shape = model.get_tensor_shape(node.input[1]) if node.op_type == "Conv" else None
+                kernel = attrs.get("kernel_shape") or weight_shape[2:]
                 strides = attrs.get("strides", [1, 1])                 # ONNX defaults
                 pads = attrs.get("pads", [0, 0, 0, 0])
                 new_shape = list(input_shape)
+                if weight_shape is not None:
+                    new_shape[1] = weight_shape[0]
                 for i in (0, 1):
                     new_shape[2 + i] = (input_shape[2 + i] + pads[i] + pads[i + 2] - kernel[i]) // strides[i] + 1
                 model.set_tensor_shape(node.output[0], new_shape)
