@@ -90,6 +90,14 @@ class TestBenchCppWriter():
             done |= set(ready)
         return out
 
+    def value_type(self, inst, port):
+        """Value type of an output word: the element type of the layer that wrote it, behind any width
+        converter (a converter moves raw bits and has no value type), WORDn_T -> T."""
+        while inst.startswith("convert_"):
+            inst, port = next((s, sp) for d, _, s, sp in self.conns if d == inst)
+        t = dict(self.ports[inst])[port]
+        return re.sub(r"^WORD\d+_", "", t)
+
     def folders(self):
         return sorted(set(self.folder.values()))
 
@@ -129,10 +137,6 @@ class TestBenchCppWriter():
                         to.append(f"put({i}__{p}, x);")
                     lines.append(f"    while (!{var(i, p)}.empty()) {{ auto x = {var(i, p)}.read(); {' '.join(to)} }}")
             lines.append("}")
-            for i, p in sorted(net_out):     # value of a network output word (one value: WORD1_T holds a T)
-                if i in insts:
-                    lines += [f"double tb_value_{i}__{p}(const ap_uint<{self.width[(i, p)]}>& t) {{",
-                              f"    {re.sub(r'^WORD1_', '', typ[(i, p)])} y; y.range() = t; return y.to_double();", "}"]
             lines.append(f"int tb_left_{folder}() {{ return 0" + "".join(f" + {var(i, p)}.size()" for i in insts for p, _ in self.ports[i]) + "; }")
             with open(os.path.join(self.path, folder, f"tb_{folder}.cpp"), "w") as f:
                 f.write("\n".join(lines) + "\n")
@@ -148,7 +152,10 @@ class TestBenchCppWriter():
                  "#include <ap_fixed.h>", "#include <ap_int.h>", '#include "my_sizes.h"', '#include "my_types.h"', PUT]
         for folder in folders:
             lines += [self.signature(folder) + ";", f"int tb_left_{folder}();"]
-        lines += [f"double tb_value_{i}__{p}(const ap_uint<{self.width[(i, p)]}>& t);" for i, p in net_out]
+        lines.append("// value of a network output word in the type of the layer that computed it (from my_types.h)\n"
+                     "template<typename T, int W> double value(const ap_uint<W>& t) {\n"
+                     "    static_assert(T::width == W, \"output word is not one value\");\n"
+                     "    T y; y.range() = t; return y.to_double();\n}")
         lines += ["int main(int argc, char** argv) {",
                   "    if (argc < 4) { printf(\"usage: %s input.txt IMAGES VALUES_PER_IMAGE\\n\", argv[0]); return 1; }",
                   "    FILE* f = fopen(argv[1], \"r\");",
@@ -171,7 +178,7 @@ class TestBenchCppWriter():
                     continue
                 to = [f"put({var((d, dp))}, x);" for d, dp, s, sp in self.conns if (s, sp) == (i, p) and d]
                 if (i, p) in net_out:
-                    to.append(f'printf("%s %.10g\\n", x.to_string(16).c_str(), tb_value_{i}__{p}(x));')
+                    to.append(f'printf("%s %.10g\\n", x.to_string(16).c_str(), value<{self.value_type(i, p)}>(x));')
                 lines.append(f"        while (!{var((i, p))}.empty()) {{ auto x = {var((i, p))}.read(); {' '.join(to)} }}")
         lines += ["        printf(\"image\\n\");", "    }",
                   "    int left = 0" + "".join(f" + {var(e)}.size()" for fo in folders for e in self.external(fo))

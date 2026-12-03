@@ -9,6 +9,7 @@ Run: python tests/test_testbench.py
 Needs: make, g++ and the Vitis HLS include folder (VITIS_INCLUDE).
 """
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -17,7 +18,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from netsim import VITIS_INCLUDE, simulate
-from test_parallel_backend import build_pool, design
+from test_parallel_backend import build_pool, build_residual, design
 
 
 def test_two_images():
@@ -37,6 +38,34 @@ def test_two_images():
         assert both == alone and both[0] != both[1], (both, alone)
 
 
+def values(build, n):
+    """The decoded output values printed by the testbench that simulate() built and ran in `build`."""
+    out = subprocess.run([os.path.join(build, "testbench"), os.path.join(build, "x.txt"), "1", str(n)],
+                         capture_output=True, text=True).stdout.splitlines()
+    return [float(l.split()[1]) for l in out if l.startswith("0x")]
+
+
+def test_output_values_behind_converter():
+    """The value of an output word that leaves through a width converter (raw bits) is decoded in the type of
+    the layer that computed it: Gemm_0 at P = 3 writes through convert_Gemm_0_output."""
+    if not os.path.isdir(VITIS_INCLUDE):
+        print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
+        return
+    img = np.round(np.random.default_rng(4).uniform(-8, 7.9, 144) * 16) / 16
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = os.path.join(tmp, "m.onnx")
+        build_residual(model_path)
+        got = {}
+        for tag, kw in [("today", {}), ("par", dict(parallel={"Gemm_0": (16, 3)}))]:
+            d = design(tmp, model_path, tag, **kw)
+            simulate(d, img, 1, os.path.join(tmp, "b_" + tag))
+            got[tag] = values(os.path.join(tmp, "b_" + tag), img.size)
+        assert "convert_Gemm_0_output" in open(os.path.join(tmp, "par", "example_output", "CAL", "XDF_file.xdf")).read()
+        assert len(got["today"]) == 6 and got["par"] == got["today"], got
+        assert max(abs(v) for v in got["today"]) < 1000, got
+
+
 if __name__ == "__main__":
     test_two_images()
+    test_output_values_behind_converter()
     print("PASS")
