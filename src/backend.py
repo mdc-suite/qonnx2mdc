@@ -220,16 +220,15 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
 
     TCLWriter_ = TCLWriter(writer_list + XDFWriter_.converters, output_path, clock_mhz)
 
-    # shortcut: the testbench still writes one value per word (and does not compile, issue X3);
-    # fix it with X3
-    TestBenchCppWriter_ = TestBenchCppWriter(writer_list, path_cpp)
-
     with open(types_file, "a") as new_file:
                 new_file.write(tmp_end)
         
     # file creation
     with open(size_file, "a") as new_file:
         new_file.write(tmp_end)   
+
+    # whole-network testbench, wired from the XDF (needs the finished my_types.h and my_sizes.h)
+    TestBenchCppWriter(path_cpp, path_cal)
 
         
 def write_parallel(writer, model, s, p, path_cal, path_cpp):

@@ -6,7 +6,8 @@ It generates:
 
 - **HLS C++** actors, one per layer, for [Vitis HLS](https://www.xilinx.com/products/design-tools/vitis/vitis-hls.html).
 - **CAL** actors and an **XDF** dataflow network for the [MDC](https://mdc-suite.github.io/) tool. MDC can merge several networks into one reconfigurable datapath.
-- A Vitis HLS **TCL** script and a C++ **testbench**.
+- A Vitis HLS **TCL** script and a C++ **testbench** of the whole network, wired from the XDF
+  (`make -C Cpp -j8 HLS_INCLUDE=<Vitis_HLS>/include`, then `Cpp/build/testbench input.txt IMAGES VALUES_PER_IMAGE`).
 - A Verilog FIFO (`fifo_gen.v`) for connecting the generated actors.
 
 ## How it works
@@ -72,7 +73,8 @@ Output tree:
 ├── perf_report.txt     # cycles per image of every actor (see "Performance report")
 ├── CAL/                # CAL actors + XDF_file.xdf
 ├── Cpp/                # one folder per layer, my_types.h, my_sizes.h,
-│                       # Testbench_vitis_hls.cpp, TCL_file.tcl
+│                       # Testbench_vitis_hls.cpp (+ tb_<layer>.cpp per layer folder),
+│                       # Makefile, TCL_file.tcl
 └── HLS/fifo_gen.v
 ```
 

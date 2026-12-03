@@ -1,539 +1,197 @@
 # Copyright (C) 2024 Università degli Studi di Cagliari
 # Licensed under BSD 3-Clause License (see LICENSE)
-# Authors:  
+# Authors:
 # Francesco Ratto, Federico Manca (<name>.<surname>@unica.it)
 # Stefano Esposito
 
+"""Whole-network C++ testbench, generated from the XDF (issue X3).
+
+The layer folders cannot share one translation unit: each folder defines its own types (ACT_mac, WINDOW_...,
+WORD..._...) and the same names differ between folders. So each folder gets an adapter, tb_<folder>.cpp,
+that includes only that folder's headers, runs the folder's actors in dataflow order and exposes the ports
+that leave the folder as raw ap_uint<W> streams, W from the CAL port (checked against the HLS type width by
+a static_assert). Testbench_vitis_hls.cpp wires the adapters as the XDF does, bit for bit like the FIFOs of
+the hardware, so it works with one value per word and with the S-wide words of the parallel design. The
+streams live across images: a word left over by one image shows up in the next one and in the final count.
+
+Build and run (g++ and the Vitis HLS include folder, no Vitis license):
+    make -C Cpp -j8 HLS_INCLUDE=<Vitis_HLS>/include
+    Cpp/build/testbench input.txt IMAGES VALUES_PER_IMAGE
+input.txt holds the input values of the images one after the other, in (h, w, c) order. The program prints
+every output word as "hex value", the line "image" after each image, then "left N" (words left on the
+streams, 0 when the network consumed exactly what it was given).
+"""
+
 import os
 import re
-from .HLSWriter import type_tag
-#--------------------------------------------------------------------------
-# HLS WRITER OBJECT CLASS
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+
+# put(): a word goes to the next stream as the same bits; equal widths are checked at compile time
+PUT = """
+template<typename A> void put(hls::stream<A>& b, const A& x) { b.write(x); }
+template<typename B, typename A> void put(hls::stream<B>& b, const A& x) {
+    static_assert(A::width == B::width, "producer and consumer words differ in width");
+    ap_uint<A::width> t = x.range(); B y; y.range() = t; b.write(y);
+}
+"""
+
 
 class TestBenchCppWriter():
 
-    def __init__(self, writer_node_list, path):
-
-        self.node_list = writer_node_list
-        self.path = path
-
-        # recover data from reader node
-        self.mapping_names_to_ids()
-        self.generate_TB_file()
-   
-    # ----------------------------------------------------------------
-    # METHODS FOR GENERATING XDF FILE
-
-    # generates the XDF file
-    def generate_TB_file(self):
-
-        # return the prefix of the XDF file
-        prefix_file = self.get_TB_prefix()
-
-        # return the instances of the XDF file
-        instances_file = self.get_TB_streams()
-
-        # return connections of the XDF file
-        connections_file = self.get_TB_connections()
-
-        # return the ending of the xDF file
-        ending_file = self.get_XDF_ending()
-
-        # compose the XDF file
-        XDF_file = prefix_file \
-                    + instances_file \
-                    + connections_file \
-                    + ending_file
-
-        # name of the directory where save the file
-        #dir_name = "/actors"
-
-        # path where put create a directory which
-        # will contain XDF file
-        #path = self.path + dir_name
-        path = self.path 
-
-        # create a directory for XDF file (if not existing)
-        if os.path.exists(path) is not True:
-            os.makedirs(path)
-
-        # create XDF file
-        with open(os.path.join(path, "Testbench_vitis_hls.cpp"), "w") as the_XDF_file:
-            the_XDF_file.write(XDF_file)
-
-    # generate XDF prefix
-    def get_TB_prefix(self):
-
-        # template to be filled
-        prefix = """
-        #include <hls_stream.h>
-        #include <ap_fixed.h>
-        #include "my_types.h"
-        #include "my_sizes.h"
-        #include "my_hls_video.h"
-        #include <fstream>
-        #include <iostream>
-        #define INPUT_SIZE 28*28 //MNIST default
-        #define OUTPUT_SIZE 10 //MNIST default
-        using namespace hls;
-        void initialize_stream_array(ACT_in* array, stream<ACT_in> &in_stream);
-        void initialize_stream_file(const char* file_name, stream<ACT_in> &in_stream);
-        """
-
-
-        instances = ""
-
-        instances += prefix
-        # for every writer node in the net
-        for writer_node in self.node_list:
-
-            # particular care for Conv layer
-            if (writer_node.operation == "Conv"):
-
-                template_conv = """
-        #include "weight_{}.h"
-        #include "parameters_{}.h"
-        #include "pe_{}.h"
-        #include "bias_{}.h"
-        #include "line_buffer_{}.h"
-                """
-
-                id = writer_node.name 
-                instances += template_conv.format(id, id, id, id, id)
-
-            # for other layers it is only needed the input
-            elif (writer_node.operation == "BatchNormalization" or writer_node.operation == "Gemm"):
-
-                template_ = """
-        #include "parameters_{}.h"
-        #include "{}.h"
-                """
-                id = writer_node.name 
-                instances += template_.format(id, id)
-
-
-            elif (writer_node.operation == "MaxPool"):
-
-                template_mp = """
-        #include "{}.h"
-        #include "line_buffer_{}.h"
-                """
-
-                id = writer_node.name 
-                id1 = id.replace("MaxPool","mp")
-                instances += template_mp.format(id, id1)
-
-            else:
-
-                template = """
-        #include "{}.h"
-                """
-
-                # input
-                id = writer_node.name
-                instances += template.format(writer_node.name, id)
-
-        instances += """
-        void main() {
-        """
-        
-        # return XDF file
-        return instances
-
-    # generate XDF instances
-    def get_TB_streams(self):
-
-
-        # initialize variable for containing instances
-        instances = ""
-
-        template_in = """
-        // Streams
-        stream<ACT_{}> in_stream ("in_stream");
-
-        """
-        template_in = template_in.format("in")
-
-
-        template = ""
-
-        # template to be filled for every instance
-
-        # for every writer node in the net
-        for writer_node in self.node_list:
-
-            var = writer_node.is_Input_prev()
-             
-
-            
-            if (writer_node.operation == "Conv"):
-                
-                if var: 
-                    type_prev = "in"
-                else:
-                    prev = writer_node.prev_layers 
-                    content_file = "CCC"
-                    content_file = content_file.replace("CCC", type_tag(prev[0].name))                
-                    type_prev = content_file
-
-                # fill the template
-                number = ''.join(filter(str.isdigit, writer_node.name))
-                type_stream = "c" + number
-                    
-
-                template_conv = """
-            stream<WEIGHT_ITEM_{}> weight_{}_stream ("weight_{}_stream");
-            stream<KERN_ITEM_{}> bias_{}_stream ("bias_{}_stream");
-            stream<ACT_{}> line_buffer_{}_stream ("line_buffer_{}_stream");
-            stream<ACT_{}> pe_{}_stream ("pe_{}_stream");
-"""
-
-                # input
-                id = writer_node.name
-
-                template_conv = template_conv.format(type_stream, id, id, type_stream, id, id, type_prev, id, id, type_stream, id, id)
-                instances += template_conv
-                #instances += template.format(id, id)
-            # for other layers it is only needed the input
-            else:
-                template_buffer = None
-                if var: 
-                    type_prev = "in"
-                else:
-                    prev = writer_node.prev_layers 
-                    content_file = "CCC"
-                    content_file = content_file.replace("CCC", type_tag(prev[0].name))                
-                    type_prev = content_file
-
-                # fill the template
-                number = ''.join(filter(str.isdigit, writer_node.name))
-                if (writer_node.operation == "Gemm" ):
-                    type_stream = "g" + number
-                elif (writer_node.operation == "BatchNormalization"):
-                    type_stream = "b" + number
-                elif (writer_node.operation == "MaxPool"):
-                    type_stream = "m" + number
-                    template_buffer = """
-            stream<ACT_{}> line_buffer_{}_stream ("line_buffer_{}_stream");
-                    """
-                elif (writer_node.operation == "GlobalAveragePool"):
-                    type_stream = "gap" + number
-                elif (writer_node.operation == "Sigmoid"):
-                    type_stream = "s" + number
-                elif (writer_node.operation == "Relu"):
-                    type_stream = "r" + number
-
-                    
-
-                template_param = """
-            stream<ACT_{}> {}_stream ("{}_stream");
-      
-        """
-                instances += template_param.format(type_stream, writer_node.name, writer_node.name)
-
-                if template_buffer is not None:
-                    instances += template_buffer.format(type_prev, writer_node.name, writer_node.name)
-
-                #
-        # return instances
-        return instances
-
-    # generate XDF connections
-    # generate XDF connections
-    def get_TB_connections(self):
-
-
-        # variable initialized for contening the connections
-        connections = ""
-
-        template_in = """
-            initialize_stream_array_file("reshaped_input_vitis.txt", in_stream);
-        """
-        connections += template_in
-        
-        
-        # template to be filled for each connection
-        template_conv = """
-                weight_{} (weight_{}_stream);
-                bias_{} (bias_{}_stream);
-                line_buffer_{} ({}_stream , line_buffer_{}_stream);
-                pe_{} (line_buffer_{}_stream , pe_{}_stream, weight_{}_stream, bias_{}_stream);
-        """        
-        template_maxpool = \
-            """
-                line_buffer_{} ({}_stream , line_buffer_{}_stream);
-                {} (line_buffer_{}_stream , {}_stream);"""
-
-        template_layers = \
-            """
-                {} ({}_stream , {}_stream);
-            """
-
-        # for every node in the Writer net
-        for writer_node in self.node_list:
-
-            
-
-             
-            if (writer_node.operation == "Conv"):
-
-                var = writer_node.is_Input_prev()
-
-                id = writer_node.name
-
-                if var: 
-                    prev_layer = "in"
-                else:
-                    prev = writer_node.prev_layers 
-                    prev_layer = prev[0].name
-                
-
-                template_conv = template_conv.format( id, id, id , id, id, prev_layer, id, id, id, id, id, id) 
-                connections += template_conv
-
-            elif (writer_node.operation == "MaxPool"):
-
-                var = writer_node.is_Input_prev()
-
-                id = writer_node.name
-
-                if var: 
-                    prev_layer = "in"
-                else:
-                    prev = writer_node.prev_layers 
-                    prev_layer = prev[0].name
-
-                template_maxpool = template_maxpool.format( id, prev_layer, id ,id, id, id)
-                connections += template_maxpool
-                
-            else:
-
-                var = writer_node.is_Input_prev()
-                id = writer_node.name
-
-                if var: 
-                    prev_layer = "in"
-                else:
-                    prev = writer_node.prev_layers 
-                    prev_layer = prev[0].name
-
-
-                # Create a new formatted string instead of overwriting template_layers
-                formatted_layer = template_layers.format(id, prev_layer, id)
-
-                connections += formatted_layer  # Append to connections
-
-        
-        # return connections
-        return connections
-
-    # generate XDF ending
-    def get_XDF_ending(self):
-
-        # generate XDF ending string
-        ending = \
-            """
-        }"""
-
-        
-
-        functions = \
-            """
-        
-        void initialize_stream_array(ACT_in* array,stream<ACT_in> &in_stream) {
-
-            for (int i = 0; i < SIZE; i++) {
-                in_stream.write(array[i]);
-            }
-        }
-
-        
-
-        void initialize_stream_file(const char* file_name, stream<ACT_in> &in_stream){
-            std::ifstream infile(filename);  // Open the file
-            if (!infile) {
-                std::cerr << "Error: Cannot open file " << filename << std::endl;
-                return;
-            }
-
-            float value;
-            while (infile >> value) {  // Read float value from the file
-                ACT_in converted_value = (ACT_in) value;  // Implicit conversion from float to ap_fixed
-                in_stream.write(converted_value);  // Send to the stream
-            }
-
-            infile.close();  // Close the file
-        }
-
-        
-            """
-        
-        ending += functions
-
-        # return string contaning XDF ending
-        return ending
-
-
-    
-
-        
-
-
-
-    def mapping_names_to_ids(self):
-
-        """
-            Maps the input and output elements of various neural network layers to their corresponding IDs.
-            This method iterates over the nodes in the `self.node_list` and assigns mappings of input and output elements
-            to each node based on its operation type. The supported operations include "Conv", "Gemm", "MaxPool", "Sigmoid",
-            "GlobalAveragePool", "Relu", "BatchNormalization", and "Concat". For unsupported operations, an error message
-            is printed.
-            The mappings are stored in dictionaries `map_of_in_elements` and `map_of_out_elements` for each node, which are
-            then assigned to the node's attributes `map_of_in_elements` and `map_of_out_elements`.
-            The mappings are determined as follows:
-            - "Conv" and "Gemm": One input and up to two parameters (weight and bias).
-            - "MaxPool", "Sigmoid", and "GlobalAveragePool": One input and no parameters.
-            - "Relu": One input and no parameters. If followed by a "Quant" operation, the output is modified.
-            - "BatchNormalization": One input and up to four parameters (weight, bias, running_mean, running_var).
-            - "Concat": Multiple inputs and no parameters.
-            Returns:
-                None
-        """
-           
-            
-        def mapping_function(writer_node):
-        # if the layer is a Conv or a Gemm one, there is an input and
-        # there can be two parameters, which are weight and bias
-            
-            map_of_in_elements = {}
-            map_of_out_elements = {}
-
-            if (writer_node.operation == "Conv" or writer_node.operation == "Gemm"):
-
-                # identify input
-                map_of_in_elements["input_0"] = writer_node.input_[0]
-
-                # identify parameters
-                for index, enter_id in enumerate(writer_node.parameters):
-
-                    # define weight
-                    if (index == 0):
-                        map_of_in_elements["weight"] = enter_id
-
-                    # define bias
-                    if (index == 1):
-                        map_of_in_elements["bias"] = enter_id
-
-                # identify output
-                map_of_out_elements["output_0"] = writer_node.output_[0]
-
-            # if the layer is Relu, MaxPool, Sigmoid, there is an input
-            # and there are no parameters
-            elif (writer_node.operation == "MaxPool"
-                or writer_node.operation == "Sigmoid" or writer_node.operation == "GlobalAveragePool"):
-
-                # identify input
-                map_of_in_elements["input_0"] = writer_node.input_[0]
-
-                # identify output
-                map_of_out_elements["output_0"] = writer_node.output_[0]
-
-            elif(writer_node.operation == "Relu"):
-
-                # a Relu can be the last node: no successors
-                quant_relu = False
-                for succ in writer_node.model.find_direct_successors(writer_node.node) or []:
-                    if succ.op_type == "Quant":
-                        quant_relu = True
-                    
-                
-                if quant_relu:    
-                    # identify input
-                    map_of_in_elements["input_0"] = writer_node.input_[0]
-
-                    # identify output
-                    map_of_out_elements["output_0"] = "_"+writer_node.model.find_direct_successors(writer_node.node)[0].output[0]
-                else:
-                    map_of_in_elements["input_0"] = writer_node.input_[0]
-
-                    # identify output
-                    map_of_out_elements["output_0"] = writer_node.output_[0]
-
-            # if the node is BatchNorm, I have one input and there can
-            # be four possible parameters, which are weight, bias, mean, var
-            #
-            elif (writer_node.operation == "BatchNormalization"):
-
-                # identify input
-                map_of_in_elements["input_0"] = writer_node.input_[0]
-
-                # identify parameters
-                for index, enter_id in enumerate(writer_node.parameters):
-
-                    # identify weights
-                    if (index == 0):
-                        map_of_in_elements["weight"] = enter_id
-
-                    # identify bias
-                    if (index == 1):
-                        map_of_in_elements["bias"] = enter_id
-
-                    # identify mean
-                    if (index == 2):
-                        map_of_in_elements["running_mean"] = enter_id
-
-                    # identify var
-                    if (index == 3):
-                        map_of_in_elements["running_var"] = enter_id
-
-                # identify output
-                map_of_out_elements["output_0"] = writer_node.output_[0]
-
-            # if the node is Concat, I can have more than one input and no parameters
-            elif (writer_node.operation == "Concat" or writer_node.operation == "Add"):
-
-                # identify every input
-                for index, enter_id in enumerate(writer_node.input_):
-                    # give a numbered name
-                    input_name = "input_" + str(index)
-
-                    # assign it to the input
-                    map_of_in_elements[input_name] = enter_id
-
-                # identify the output
-                map_of_out_elements["output_0"] = writer_node.output_[0]
-                
-
-            else:
-
-                # fi the node type is not found, then there's something wrong
-                print("[ERROR] This type of operator is not supported: ", writer_node.operation)
-
-            # a Quant after BatchNorm, Add or GlobalAveragePool is that layer's output cast, so it takes the Quant output name
-            if writer_node.operation in ("BatchNormalization", "Add", "GlobalAveragePool"):
-                successors = writer_node.model.find_direct_successors(writer_node.node)
-                if successors and successors[0].op_type == "Quant":
-                    map_of_out_elements["output_0"] = "_" + successors[0].output[0]
-
-            return map_of_in_elements, map_of_out_elements
-
-
-        # for every Writer node
-        for writer_node in self.node_list:
-
-           writer_node.map_of_in_elements, writer_node.map_of_out_elements = mapping_function(writer_node)
-                
-
-
-    def get_node_name_in_writer_list_from_its_output_id(self, node_list, searched_id):
-
-        # for every writer node
-        for node in node_list:
-
-            # if the node has its output name equal to the one searched,
-            # then return the node name
-            if (searched_id == node.map_of_out_elements["output_0"]):
-                return node.name
-
-        # exact match only: a substring test could pick a tensor whose name contains this one
-        raise ValueError(f"No layer writes tensor {searched_id}")
+    def __init__(self, path_cpp, path_cal):
+        self.path = path_cpp
+        root = ET.parse(os.path.join(path_cal, "XDF_file.xdf")).getroot()
+        self.instances = [i.get("id") for i in root.iter("Instance")]
+        self.conns = [(c.get("dst"), c.get("dst-port"), c.get("src"), c.get("src-port")) for c in root.iter("Connection")]
+        self.read_actors(path_cal)
+        self.write_adapters()
+        self.write_main()
+        self.write_makefile()
+
+    def read_actors(self, path_cal):
+        """Folder, ports in argument order, HLS type and CAL width of every port of every XDF instance."""
+        self.folder, self.ports, self.width = {}, {}, {}
+        for folder in sorted(os.listdir(self.path)):
+            d = os.path.join(self.path, folder)
+            if not os.path.isdir(d):
+                continue
+            for h in sorted(f for f in os.listdir(d) if f.endswith(".h")):
+                for name, args in re.findall(r"void\s+(\w+)\s*\(([^)]*)\)\s*;", open(os.path.join(d, h)).read()):
+                    if name in self.instances and os.path.exists(os.path.join(d, name + ".cpp")):
+                        self.folder[name] = folder
+                        self.ports[name] = [(p, t) for t, p in re.findall(r"stream\s*<\s*(\w+)\s*>\s*&\s*(\w+)", args)]
+        missing = [i for i in self.instances if i not in self.folder]
+        if missing:
+            raise ValueError(f"testbench: no HLS source for {missing}")
+        for inst in self.instances:
+            cal = open(os.path.join(path_cal, inst + ".cal")).read()
+            for size, port in re.findall(r"int\(size=(\d+)\)\s*(\w+)", cal):
+                self.width[(inst, port)] = int(size)
+
+    def external(self, folder):
+        """Ports of the folder's actors connected to another folder or to the network, as (inst, port)."""
+        ext = []
+        for dst, dport, src, sport in self.conns:
+            if self.folder.get(dst) == folder and self.folder.get(src) != folder:
+                ext.append((dst, dport))
+            if self.folder.get(src) == folder and self.folder.get(dst) != folder:
+                ext.append((src, sport))
+        return sorted(set(ext))
+
+    def order(self, nodes, edges):
+        """Dataflow order of `nodes`, `edges` as (producer, consumer)."""
+        done, out = set(), []
+        while len(out) < len(nodes):
+            ready = [n for n in nodes if n not in done and all(s in done for s, d in edges if d == n and s != n)]
+            if not ready:
+                raise ValueError("testbench: cycle in the XDF")
+            out += ready
+            done |= set(ready)
+        return out
+
+    def folders(self):
+        return sorted(set(self.folder.values()))
+
+    def signature(self, folder):
+        args = ", ".join(f"hls::stream<ap_uint<{self.width[e]}>>& {e[0]}__{e[1]}" for e in self.external(folder))
+        return f"void tb_{folder}({args})"
+
+    def write_adapters(self):
+        net_out = {(src, sport) for dst, _, src, sport in self.conns if not dst}
+        for folder in self.folders():
+            insts = [i for i in self.instances if self.folder[i] == folder]
+            edges = [(s, d) for d, _, s, _ in self.conns if s in insts and d in insts]
+            ext = self.external(folder)
+            typ = {(i, p): t for i in insts for p, t in self.ports[i]}
+            var = lambda i, p: f"s_{i}__{p}"
+            lines = ["// generated by qonnx2mdc: the actors of this folder for the whole-network testbench",
+                     "#define AP_INT_MAX_W 4096", "#include <hls_stream.h>", "#include <ap_int.h>"]
+            lines += [f'#include "{i}.h"' for i in insts]
+            lines.append(PUT)
+            for i in insts:
+                for p, t in self.ports[i]:
+                    lines.append(f"static hls::stream<{t}> {var(i, p)};")
+            lines.append(self.signature(folder) + " {")
+            for i, p in ext:
+                lines.append(f'    static_assert({typ[(i, p)]}::width == {self.width[(i, p)]}, "HLS and CAL width of {i}.{p}");')
+            for dst, dport, src, sport in self.conns:          # words coming from outside the folder
+                if dst in insts and src not in insts:
+                    lines.append(f"    while (!{dst}__{dport}.empty()) put({var(dst, dport)}, {dst}__{dport}.read());")
+            outs = {(i, p) for dst, _, i, p in self.conns if i in insts}
+            for i in self.order(insts, edges):
+                lines.append(f"    {i}({', '.join(var(i, p) for p, _ in self.ports[i])});")
+                for p, _ in self.ports[i]:
+                    if (i, p) not in outs:
+                        continue
+                    to = [f"put({var(d, dp)}, x);" for d, dp, s, sp in self.conns if (s, sp) == (i, p) and d in insts]
+                    if (i, p) in ext:
+                        to.append(f"put({i}__{p}, x);")
+                    lines.append(f"    while (!{var(i, p)}.empty()) {{ auto x = {var(i, p)}.read(); {' '.join(to)} }}")
+            lines.append("}")
+            for i, p in sorted(net_out):     # value of a network output word (one value: WORD1_T holds a T)
+                if i in insts:
+                    lines += [f"double tb_value_{i}__{p}(const ap_uint<{self.width[(i, p)]}>& t) {{",
+                              f"    {re.sub(r'^WORD1_', '', typ[(i, p)])} y; y.range() = t; return y.to_double();", "}"]
+            lines.append(f"int tb_left_{folder}() {{ return 0" + "".join(f" + {var(i, p)}.size()" for i in insts for p, _ in self.ports[i]) + "; }")
+            with open(os.path.join(self.path, folder, f"tb_{folder}.cpp"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+
+    def write_main(self):
+        folders = self.folders()
+        edges = [(self.folder[s], self.folder[d]) for d, _, s, _ in self.conns if s and d]
+        net_in = [(d, dp) for d, dp, s, _ in self.conns if not s]
+        net_out = sorted({(s, sp) for d, _, s, sp in self.conns if not d})
+        var = lambda e: f"w_{e[0]}__{e[1]}"
+        lines = ["// generated by qonnx2mdc: whole-network C++ testbench (see TestBenchCppWriter.py for build and run)",
+                 "#define AP_INT_MAX_W 4096", "#include <cstdio>", "#include <cstdlib>", "#include <hls_stream.h>",
+                 "#include <ap_fixed.h>", "#include <ap_int.h>", '#include "my_sizes.h"', '#include "my_types.h"', PUT]
+        for folder in folders:
+            lines += [self.signature(folder) + ";", f"int tb_left_{folder}();"]
+        lines += [f"double tb_value_{i}__{p}(const ap_uint<{self.width[(i, p)]}>& t);" for i, p in net_out]
+        lines += ["int main(int argc, char** argv) {",
+                  "    if (argc < 4) { printf(\"usage: %s input.txt IMAGES VALUES_PER_IMAGE\\n\", argv[0]); return 1; }",
+                  "    FILE* f = fopen(argv[1], \"r\");",
+                  "    if (!f) { printf(\"cannot open %s\\n\", argv[1]); return 1; }",
+                  "    int images = atoi(argv[2]), n = atoi(argv[3]);"]
+        for folder in folders:
+            for e in self.external(folder):
+                lines.append(f"    static hls::stream<ap_uint<{self.width[e]}>> {var(e)};")
+        lines += ["    for (int image = 0; image < images; image++) {",
+                  "        for (int i = 0; i < n; i++) {",
+                  "            double d;",
+                  "            if (fscanf(f, \"%lf\", &d) != 1) { printf(\"input file too short\\n\"); return 1; }",
+                  "            ACT_in v = d; " + " ".join(f"put({var(e)}, v);" for e in net_in),
+                  "        }"]
+        for folder in self.order(folders, edges):
+            ext = self.external(folder)
+            lines.append(f"        tb_{folder}({', '.join(var(e) for e in ext)});")
+            for i, p in ext:
+                if not any((s, sp) == (i, p) for _, _, s, sp in self.conns):
+                    continue
+                to = [f"put({var((d, dp))}, x);" for d, dp, s, sp in self.conns if (s, sp) == (i, p) and d]
+                if (i, p) in net_out:
+                    to.append(f'printf("%s %.10g\\n", x.to_string(16).c_str(), tb_value_{i}__{p}(x));')
+                lines.append(f"        while (!{var((i, p))}.empty()) {{ auto x = {var((i, p))}.read(); {' '.join(to)} }}")
+        lines += ["        printf(\"image\\n\");", "    }",
+                  "    int left = 0" + "".join(f" + {var(e)}.size()" for fo in folders for e in self.external(fo))
+                  + "".join(f" + tb_left_{fo}()" for fo in folders) + ";",
+                  "    printf(\"left %d\\n\", left);", "    return 0;", "}"]
+        with open(os.path.join(self.path, "Testbench_vitis_hls.cpp"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def write_makefile(self):
+        objs, rules = [], []
+        for folder in self.folders():
+            for src in sorted({i for i in self.instances if self.folder[i] == folder}) + [f"tb_{folder}"]:
+                obj = f"$(BUILD)/{folder}/{src}.o"
+                objs.append(obj)
+                rules += [f"{obj}: {folder}/{src}.cpp", "\t@mkdir -p $(@D)",
+                          f"\t$(CXX) $(CXXFLAGS) -I{folder} -I. -c $< -o $@"]
+        text = ["# generated by qonnx2mdc: make -j8 HLS_INCLUDE=<Vitis_HLS>/include, then $(BUILD)/testbench",
+                "CXX ?= g++", "HLS_INCLUDE ?= $(XILINX_HLS)/include", "BUILD ?= build",
+                "CXXFLAGS = -std=c++14 -O1 -w -I$(HLS_INCLUDE)", "OBJS = " + " ".join(objs), "",
+                "$(BUILD)/testbench: Testbench_vitis_hls.cpp $(OBJS)", "\t@mkdir -p $(@D)",
+                "\t$(CXX) $(CXXFLAGS) -I. $^ -o $@", ""] + rules
+        with open(os.path.join(self.path, "Makefile"), "w") as f:
+            f.write("\n".join(text) + "\n")
