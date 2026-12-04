@@ -41,13 +41,14 @@ def test_counts():
     # Conv_0: 64 pixels, 16/4 = 4 groups x 8/2 = 4 words = 16 window words per pixel;
     # its line buffer also reads 64 positions of 8/2 words
     # Relu_0: 16 x 64 values / 4. Conv_1: 100 padded positions x 16/4 words, 16 pixels x 4 window words
-    # (no overhead per pixel in the line buffer or the pe: cosim, steps 3d and 3e)
-    assert cycles == {"line_buffer_Conv_0": 64 * 4 + 64 * 16,
+    # (no overhead per pixel in the line buffer or the pe: cosim, steps 3d and 3e; the line buffer reads and
+    # sends in the same cycle, so it takes the larger of the two counts)
+    assert cycles == {"line_buffer_Conv_0": max(64 * 4, 64 * 16),
                       "weight_Conv_0": 64 * 16,
                       "bias_Conv_0": 64 * 4,
                       "pe_Conv_0": 64 * 16,
                       "Relu_0": 16 * 64 // 4,
-                      "line_buffer_Conv_1": 100 * 4 + 16 * 4,
+                      "line_buffer_Conv_1": max(100 * 4, 16 * 4),
                       "weight_Conv_1": 16 * 4,
                       "bias_Conv_1": 16 * 4,
                       "pe_Conv_1": 16 * 4}, cycles
@@ -75,7 +76,7 @@ def test_grouped():
     assert par_widths(m, node)[-1] == (4, 4)                              # 4 channels per group
     rows = {r["actor"]: r for r in parallel_cycles(m, {"Conv_0": (2, 2)})}
     # 8/2 = 4 output groups of P, each 4/2 = 2 words of its own input group: 8 words per pixel
-    assert {a: r["cycles"] for a, r in rows.items()} == {"line_buffer_Conv_0": 36 * 4 + 16 * 8,
+    assert {a: r["cycles"] for a, r in rows.items()} == {"line_buffer_Conv_0": max(36 * 4, 16 * 8),
                                                          "weight_Conv_0": 16 * 8, "bias_Conv_0": 16 * 4,
                                                          "pe_Conv_0": 16 * 8}
     assert rows["pe_Conv_0"]["macs"] == 16 * 9 * 4 * 8 and rows["pe_Conv_0"]["mults"] == 9 * 2 * 2
@@ -83,9 +84,9 @@ def test_grouped():
 
 def test_choose():
     m = pw_dw()
-    # period 300: Conv_0 needs 64 * (16/P)*(8/S) <= 300, so (16/P)*(8/S) <= 4; with replay its line buffer
-    # takes 64*8/S + 64*4 > 300, so P = 16 (no replay, no line buffer): S = 2, 32 products;
-    # Relu_0 needs S >= 1024/300, the divisor 4; Conv_1 needs 100*16/S + 16*16/S <= 300, S = 8
+    # period 300: Conv_0 needs 64 * (16/P)*(8/S) <= 300, so (16/P)*(8/S) <= 4, at S * P = 32 products:
+    # (2, 16) without replay and line buffer comes first; Relu_0 needs S >= 1024/300, the divisor 4;
+    # Conv_1 needs max(100*16/S, 16*16/S) <= 300, S = 8
     assert choose_parallel(m, 300) == {"Conv_0": (2, 16), "Relu_0": (4, 0), "Conv_1": (8, 8)}
     # a period nobody reaches: every node takes its fastest widths
     assert choose_parallel(m, 10) == {"Conv_0": (8, 16), "Relu_0": (16, 0), "Conv_1": (16, 16)}

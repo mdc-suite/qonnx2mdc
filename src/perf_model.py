@@ -209,8 +209,9 @@ def _par_rows(model, node, s, p):
         # a 1x1 stride 1 Conv without padding and without replay needs no line buffer (bypass)
         if not (kh == kw == 1 and a.get("strides", [1, 1]) == [1, 1] and not any(pads) and groups == g):
             lb_name = node.name.replace("MaxPool", "mp")
-            # one loop that reads or sends one word per cycle (cosim, step 3d): no overhead per pixel
-            rows.append(_row("line_buffer_" + lb_name, node, positions * (ci // s) + pixels * words, simd=s))
+            # one loop that reads an input word and sends a window word in the same cycle (step 3d, RTL
+            # simulation): max of the two, no overhead per pixel
+            rows.append(_row("line_buffer_" + lb_name, node, max(positions * (ci // s), pixels * words), simd=s))
         if op == "MaxPool":
             return rows + [_row(node.name, node, pixels * (ci // s), simd=s)]
         products = kh * kw * s * (1 if dw else p)      # depthwise: each channel only its own window
