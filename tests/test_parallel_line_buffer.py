@@ -179,6 +179,48 @@ def test_one_read_per_memory():
         assert reads == [("r", "b")], reads
 
 
+def test_reads_while_sending():
+    """The loop reads an input word and sends a window word in the same cycle, so one image takes about
+    max(input words, window words) iterations (cycles at II = 1), not their sum. When each cycle did one or
+    the other, the producer behind a 32-deep FIFO stalled during every burst of window words (MNIST RTL
+    simulation: 102507 cycles per image instead of 60447)."""
+    if not os.path.isdir(VITIS_INCLUDE):
+        print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
+        return
+    c, h, k, pad, s = 6, 8, 3, 1, 2
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (c, h, k, pad, 1, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, s, 1)
+        header = open(os.path.join(d, "line_buffer_Conv_0.h")).read()
+        word = re.search(r"stream\s*<\s*(\w+)\s*>\s*&\s*input_0", header).group(1)
+        cpp = os.path.join(d, "line_buffer_Conv_0.cpp")
+        src = open(cpp).read()
+        assert src.count("#pragma HLS PIPELINE II=1") == 1
+        open(cpp, "w").write("long ITERS = 0;\n" + src.replace("#pragma HLS PIPELINE II=1",
+                                                              "#pragma HLS PIPELINE II=1\n\t\tITERS++;"))
+        open(os.path.join(d, "main.cpp"), "w").write(f"""
+#include <cstdio>
+#include "line_buffer_Conv_0.h"
+extern long ITERS;
+int main() {{
+    hls::stream<{word}> in; hls::stream<WINDOW_Conv_0> out;
+    for (int i = 0; i < {h * h * c // s}; i++) in.write({word}(0));
+    line_buffer_Conv_0(in, out);
+    printf("%ld %d %d\\n", ITERS, (int)out.size(), (int)in.size());
+}}""")
+        r = subprocess.run(["g++", "-std=c++14", "-w", "-O1", "-I" + VITIS_INCLUDE, "-I" + d, "-o",
+                            os.path.join(d, "sim"), os.path.join(d, "main.cpp"), cpp], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr[-1500:]
+        lines = subprocess.run([os.path.join(d, "sim")], capture_output=True, text=True).stdout.splitlines()
+        line = [l for l in lines if l[:1].isdigit()][-1]          # skip the INFO and WARNING lines of hls::stream
+    iters, sent, left = map(int, line.split())
+    reads, sends = (h + 2 * pad) ** 2 * c // s, h * h * c // s        # 300 positions, 192 window words
+    assert sent == sends and left == 0, line
+    # the sends after the last read: the last row of windows, at most W + 2 * pad positions of CW words
+    assert reads <= iters <= reads + (h + 2 * pad) * c // s, (iters, reads, sends)
+
+
 def test_s_must_divide():
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
@@ -193,5 +235,6 @@ def test_s_must_divide():
 if __name__ == "__main__":
     test_parallel_line_buffer()
     test_one_read_per_memory()
+    test_reads_while_sending()
     test_s_must_divide()
     print("PASS")

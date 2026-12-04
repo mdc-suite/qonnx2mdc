@@ -625,9 +625,11 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
 
         Input: words of S channels of one pixel. Output: per output pixel, `replays` times the Ci/S window
         words, each holding the K_h x K_w x S window of S channels, value (kh, kw, l) at lane
-        (kh * K_w + kw) * S + l, lane 0 in the low bits. Rows are kept as a ring of K_h slots and columns in
-        K_w banks, so that the K_h * K_w words of a window are read in one cycle. One pipelined loop sends
-        or reads one word per cycle: cycles per image = input words + window words.
+        (kh * K_w + kw) * S + l, lane 0 in the low bits. Rows are kept as a ring of K_h + 1 slots and columns
+        in K_w banks, so that the K_h * K_w words of a window are read in one cycle. One pipelined loop can
+        send a window word and read an input word in the same cycle: the extra row slot lets the reads run
+        up to one row ahead of the window, and the read is non-blocking, so the producer is never held up
+        by a burst of window words. Cycles per image: about max(input words, window words).
         """
         n, t = self.name, type_tag(self.name)
         a = {x.name: helper.get_attribute_value(x) for x in self.node.attribute}
@@ -661,8 +663,10 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
 #include "{lb}.h"
 
 // {s} channels per input word; per output pixel {replays} x {ci // s} window words of {kh}x{kw}x{s} values.
-// One pipelined loop over the image: each cycle sends a window word when the window of the current
-// output pixel is complete, else reads one input word (a padding position stores 0, reads nothing).
+// One pipelined loop over the image. Each cycle it sends a window word when the window of the current output
+// pixel is complete, and in the same cycle it reads one input word if one is there (non-blocking; a padding
+// position stores 0 and reads nothing) and the read stays within one row past the window: rows are kept in
+// a ring of {kh + 1} slots, one more than the window, so the row being read never overwrites a window row.
 // Column x of a row is kept in bank x % K_w at address x / K_w; banks and addresses are counters,
 // so the loop has no division.
 void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
@@ -670,23 +674,25 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 	const int CW = {ci // s};                                  // words per pixel
 	const int HP = in_s_h_{t} + 2 * pad_h_{t};                 // padded size
 	const int WP = in_s_w_{t} + 2 * pad_w_{t};
+	const int READS = HP * WP * CW;                            // read positions, padding included
 	const int SENDS = out_s_h_{t} * out_s_w_{t} * {replays} * CW;
-	{word} buf[{kh}][{kw}][(WP + {kw - 1}) / {kw}][CW];
+	{word} buf[{kh + 1}][{kw}][(WP + {kw - 1}) / {kw}][CW];
 #pragma HLS ARRAY_PARTITION variable=buf dim=1 complete
 #pragma HLS ARRAY_PARTITION variable=buf dim=2 complete
-	int hin = 0, win = 0, cw = 0, slot = 0;                    // next input position and word, row slot of hin
+#pragma HLS DEPENDENCE variable=buf intra false
+	int hin = 0, win = 0, cw = 0, slot = 0, reads = 0;         // next input position and word, row slot of hin
 	int wbank = 0, waddr = 0;                                  // bank and address of column win
 	int th = {kh - 1}, tw = {kw - 1};                          // last position of the current window
 	int cbank = 0, caddr = 0, base = 0;                        // bank and address of its first column, slot of its first row
 	int wout = 0, k = 0, c = 0, sent = 0;                      // output column, word of the pixel, its channel word
-	for (int it = 0; it < HP * WP * CW + SENDS; it++) {{
+	while (reads < READS || sent < SENDS) {{
 #pragma HLS PIPELINE II=1
 		if (sent < SENDS && (hin > th || (hin == th && win > tw))) {{
 			// each row slot and bank is read once, at a constant index: a bank picked by a counter would get
 			// K reads per cycle and HLS would copy the memory K times; the counters only steer the registers
-			{word} v[{kh}][{kw}];
+			{word} v[{kh + 1}][{kw}];
 #pragma HLS ARRAY_PARTITION variable=v complete dim=0
-			for (int r = 0; r < {kh}; r++) {{
+			for (int r = 0; r < {kh + 1}; r++) {{
 #pragma HLS UNROLL
 				for (int b = 0; b < {kw}; b++) {{
 #pragma HLS UNROLL
@@ -696,7 +702,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 			{window} wd;
 			for (int i = 0; i < {kh}; i++) {{
 #pragma HLS UNROLL
-				const int row = base + i < {kh} ? base + i : base + i - {kh};
+				const int row = base + i < {kh + 1} ? base + i : base + i - {kh + 1};
 				for (int j = 0; j < {kw}; j++) {{
 #pragma HLS UNROLL
 					const int bank = cbank + j >= {kw} ? cbank + j - {kw} : cbank + j;
@@ -716,22 +722,27 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 				}} else {{
 					wout = 0; tw = {kw - 1}; cbank = 0; caddr = 0; th += stride_h_{t};
 					base += stride_h_{t};
-					if (base >= {kh}) base -= {kh};
-					if (base >= {kh}) base -= {kh};
+					if (base >= {kh + 1}) base -= {kh + 1};
+					if (base >= {kh + 1}) base -= {kh + 1};
 				}}
 			}}
-		}} else {{
+		}}
+		if (reads < READS && hin <= th + 1) {{
 			const bool pad = hin < pad_h_{t} || hin >= pad_h_{t} + in_s_h_{t} || win < pad_w_{t} || win >= pad_w_{t} + in_s_w_{t};
-			buf[slot][wbank][waddr][cw] = pad ? {word}(0) : input_0.read();
-			if (cw < CW - 1) cw++;
-			else {{
-				cw = 0;
-				if (win < WP - 1) {{
-					win++;
-					if (wbank < {kw - 1}) wbank++; else {{ wbank = 0; waddr++; }}
-				}} else {{
-					win = 0; wbank = 0; waddr = 0; hin++;
-					slot = slot == {kh - 1} ? 0 : slot + 1;
+			{word} x = 0;
+			if (pad || input_0.read_nb(x)) {{
+				buf[slot][wbank][waddr][cw] = x;
+				reads++;
+				if (cw < CW - 1) cw++;
+				else {{
+					cw = 0;
+					if (win < WP - 1) {{
+						win++;
+						if (wbank < {kw - 1}) wbank++; else {{ wbank = 0; waddr++; }}
+					}} else {{
+						win = 0; wbank = 0; waddr = 0; hin++;
+						slot = slot == {kh} ? 0 : slot + 1;
+					}}
 				}}
 			}}
 		}}
