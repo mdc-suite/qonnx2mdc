@@ -261,6 +261,9 @@ class TCLWriter():
         path = self.path.replace('\\','/')
         if not is_board:
             # generate TCL ending string
+            # enable_dsp_full_reg=1: every DSP uses its input, multiplier and output registers. Without them
+            # Vivado chains DSPs through their unregistered ports (15 levels in a MobileNetV2 ImageNet pe),
+            # and the 200 MHz design missed timing by 0.67 ns. Costs flip-flops and a few cycles of latency.
             solution_settings_template1 = \
                 """ 
         open_solution -reset "solution1"
@@ -275,7 +278,7 @@ class TCLWriter():
         create_clock -period 10 -name default
 
         config_compile -enable_auto_rewind=0
-        config_schedule -enable_dsp_full_reg=0
+        config_schedule -enable_dsp_full_reg=1
 
 
         csynth_design"""
