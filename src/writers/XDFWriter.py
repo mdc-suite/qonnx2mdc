@@ -5,8 +5,14 @@
 # Stefano Esposito
 
 import os
+import re
 
 from .WidthConverterWriter import WidthConverterWriter
+
+# FIFO depth of every connection without its own (MDC's default is 64). MDC's fifo_gen is distributed RAM:
+# 32 deep fits a RAM32M16 (14 bits in 8 LUTs) and costs half the LUTs of 64 (RAM64M8, 7 bits in 8 LUTs);
+# fewer than 32 locations would cost the same. fifo_gen needs a power of 2.
+FIFO_DEPTH = 32
 
 #--------------------------------------------------------------------------
 # HLS WRITER OBJECT CLASS
@@ -379,19 +385,24 @@ class XDFWriter():
 
         connections += self.link(dst, dst_port, src, src_port)
 
+        depths = {}
         for (dst, tensor), depth in self.buffer_sizes.items():
             # the port of that tensor (the writers prefix the names with _ and replace / and .)
             writer_node = next(n for n in self.node_list if n.name == dst)
             tensor = "_" + tensor.replace("/", "_").replace(".", "_")
             dst_port = next(k for k, v in writer_node.map_of_in_elements.items() if v == tensor)
-            head = '<Connection dst="{}" dst-port="{}" '.format(dst, dst_port)
-            start = connections.index(head)
-            end = connections.index("/>", start)
-            connections = connections[:end] + """>
+            depths[(dst, dst_port)] = depth
+
+        def buffer_size(m):
+            depth = depths.get((m.group(1), m.group(2)), FIFO_DEPTH)
+            return m.group(0)[:-2] + """>
         <Attribute kind="Value" name="bufferSize">
             <Expr kind="Literal" literal-kind="Integer" value="{}"/>
         </Attribute>
-    </Connection>""".format(depth) + connections[end + 2:]
+    </Connection>""".format(depth)
+        connections, n = re.subn(r'<Connection dst="([^"]+)" dst-port="([^"]+)" [^>]*/>', buffer_size, connections)
+        missing = [k for k in depths if '<Connection dst="{}" dst-port="{}" '.format(*k) not in connections]
+        assert not missing, f"no connection for the FIFO depths of {missing}"
 
         # return connections
         return connections
