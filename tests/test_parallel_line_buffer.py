@@ -166,6 +166,19 @@ def test_parallel_line_buffer():
                 assert sizes["output_0"] == sizes["input_0"] * k * k, (case, sizes)
 
 
+def test_one_read_per_memory():
+    """The window reads every row slot and bank of the buffer at the unrolled loop indexes, so each memory has
+    one read per cycle. A row or bank picked by a counter gives each memory K_h or K_w reads per cycle, and HLS
+    then keeps K copies of it (RAM_1WNR): 54 BRAM18 instead of 18 for an ImageNet 3x3 line buffer."""
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 2, 1)
+        src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
+        reads = re.findall(r"=\s*buf\[([^\]]+)\]\[([^\]]+)\]", src)
+        assert reads == [("r", "b")], reads
+
+
 def test_s_must_divide():
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
@@ -179,5 +192,6 @@ def test_s_must_divide():
 
 if __name__ == "__main__":
     test_parallel_line_buffer()
+    test_one_read_per_memory()
     test_s_must_divide()
     print("PASS")

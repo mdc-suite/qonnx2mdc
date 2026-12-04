@@ -682,15 +682,25 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 	for (int it = 0; it < HP * WP * CW + SENDS; it++) {{
 #pragma HLS PIPELINE II=1
 		if (sent < SENDS && (hin > th || (hin == th && win > tw))) {{
+			// each row slot and bank is read once, at a constant index: a bank picked by a counter would get
+			// K reads per cycle and HLS would copy the memory K times; the counters only steer the registers
+			{word} v[{kh}][{kw}];
+#pragma HLS ARRAY_PARTITION variable=v complete dim=0
+			for (int r = 0; r < {kh}; r++) {{
+#pragma HLS UNROLL
+				for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+					v[r][b] = buf[r][b][b < cbank ? caddr + 1 : caddr][c];
+				}}
+			}}
 			{window} wd;
 			for (int i = 0; i < {kh}; i++) {{
 #pragma HLS UNROLL
 				const int row = base + i < {kh} ? base + i : base + i - {kh};
 				for (int j = 0; j < {kw}; j++) {{
 #pragma HLS UNROLL
-					const bool next = cbank + j >= {kw};
-					wd.range(((i * {kw} + j) + 1) * {s} * {act}::width - 1, (i * {kw} + j) * {s} * {act}::width) =
-						buf[row][next ? cbank + j - {kw} : cbank + j][next ? caddr + 1 : caddr][c];
+					const int bank = cbank + j >= {kw} ? cbank + j - {kw} : cbank + j;
+					wd.range(((i * {kw} + j) + 1) * {s} * {act}::width - 1, (i * {kw} + j) * {s} * {act}::width) = v[row][bank];
 				}}
 			}}
 			output_0.write(wd);
