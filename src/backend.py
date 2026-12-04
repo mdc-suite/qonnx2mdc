@@ -512,143 +512,77 @@ def generate_FIFO_file(path):
 
     # content of the file
     content_file = \
-        """
-        `timescale 1ns / 1ps
-
-//-------------------------------------------------
-// NB: fifio must have 2^n locations 
-//-------------------------------------------------
+        """`timescale 1ns / 1ps
+// FIFO of every connection of the MDC network (MDC instantiates fifo_gen), with a synchronous read.
+//
+// A FIFO that reads its RAM asynchronously can only be built from LUTs (distributed RAM), and needs a bypass
+// multiplexer on every bit for a read and a write on an empty FIFO. Here the RAM is read on
+// the clock edge into the output register dout (first word fall through: dout holds the head word whenever
+// empty_n is 1, and read pops it). Deep FIFOs (depth > 64) can then be block RAM, shallow ones stay
+// distributed RAM, and dout comes from one register, without a multiplexer.
+//
+// Capacity: depth words in the RAM plus one in dout. full_n only looks at the RAM.
+// Latency: a word written in cycle t is on dout in cycle t + 2 (MDC's: t + 1). Throughput: one word per cycle.
+// depth must be a power of 2 (as in MDC's fifo_gen).
 
 module fifo_gen #(
-width = 16,
-depth = 4096
+    parameter width = 16,
+    parameter depth = 4096
 ) (
-output  full_n,
-input  [width-1:0] din,
-input write,
+    output full_n,
+    input [width-1:0] din,
+    input write,
 
-output  empty_n,
-output  reg [width-1:0] dout,
-input read,
+    output empty_n,
+    output reg [width-1:0] dout,
+    input read,
 
-input ap_clk,
-input ap_rst 
+    input ap_clk,
+    input ap_rst
 );
-wire wr_clk, rd_clk;
+    localparam A = $clog2(depth);
 
-assign wr_clk = ap_clk;
-assign rd_clk = ap_clk;
+    reg [A:0] write_addr, read_addr;          // one extra bit tells full from empty [Cummings SNUG 2002]
+    reg valid;                                // dout holds a word
 
-wire empty, full;
+    wire ram_empty = read_addr == write_addr;
+    wire full = read_addr[A-1:0] == write_addr[A-1:0] && read_addr[A] != write_addr[A];
+    wire pop = read && valid;
+    wire fetch = !ram_empty && (!valid || pop); // move the next word from the RAM into dout
+    wire push = write && !full;               // a write to a full FIFO is dropped, never overwrites unread data
 
-assign full_n = !full;
-assign empty_n = !empty;
+    assign full_n = !full;
+    assign empty_n = valid;
 
-
-//--------------------------------------------------
-// the write and read pointers over-dimensioned
-// by 1 bit with respect to the number of addresses tp generate full and empty
-// [Cummings SNUG 2002]
-//--------------------------------------------------
-
-
-    reg read_c, write_c;
-    reg empty_c;
-    reg [$clog2(depth):0] read_addr, write_addr;
-    reg [width-1:0] inputD, outputD, inputR;
-    wire [width-1:0] outputR;
-
-    ram #(
-        .depth(depth),
-        .size(width)
-    ) mem (
-        .clock(wr_clk),
-        .data(inputR),
-        .write_address(write_addr[$clog2(depth)-1:0]),
-        .read_address(read_addr[$clog2(depth)-1:0]),
-        .we(write && !full),   // a write to a full FIFO is dropped, never overwrites unread data
-        .q(outputR)
-    );
-
-    always@(posedge wr_clk)
-        begin
-            write_c <= write;
-            read_c <= read;
-            empty_c <= empty;
-            outputD <= inputD;
-        end
-
-    always@(*)
-        if( (empty_c) && (read_c==1'b1) && (write_c==1'b1) )
-            begin
-                inputD = din;
-                inputR = {width{1'bx}};
-                dout = outputD;
+    generate
+        if (depth > 64) begin : g_block
+            (* ram_style = "block" *) reg [width-1:0] ram [0:depth-1];
+            always @(posedge ap_clk) begin
+                if (push) ram[write_addr[A-1:0]] <= din;
+                if (fetch) dout <= ram[read_addr[A-1:0]];
             end
-        else
-            begin
-                inputD = {width{1'bx}};
-                inputR = din;
-                dout = outputR;
-            end  
+        end else begin : g_lut
+            (* ram_style = "distributed" *) reg [width-1:0] ram [0:depth-1];
+            always @(posedge ap_clk) begin
+                if (push) ram[write_addr[A-1:0]] <= din;
+                if (fetch) dout <= ram[read_addr[A-1:0]];
+            end
+        end
+    endgenerate
 
-//------------------------------------------
-// reading address handling
-
-always@(posedge rd_clk)
-        if (ap_rst)
+    always @(posedge ap_clk)
+        if (ap_rst) begin
+            write_addr <= 0;
             read_addr <= 0;
-        else if(read && !empty)
-                read_addr <= read_addr+1; 
-
-//---------------------------------------------                     
-// writing address handling
-    always@(posedge wr_clk)
-    if (ap_rst)
-        write_addr <= 0;
-    else if(write && !full)
-        write_addr <= write_addr+1; 
-
-//---------------------------------------------
-// empty generation
-
-
-assign empty = (read_addr == write_addr) ? 1 : 0;
-
-//----------------------------------------------
-// full generation
-
-
-assign full = ((read_addr[$clog2(depth)-1:0] == write_addr[$clog2(depth)-1:0])
-            && (read_addr[$clog2(depth)] != write_addr[$clog2(depth)]))    ? 1 : 0;
-
-
-//----------------------------------------------
-
+            valid <= 0;
+        end else begin
+            if (push) write_addr <= write_addr + 1;
+            if (fetch) read_addr <= read_addr + 1;
+            if (fetch) valid <= 1;
+            else if (pop) valid <= 0;
+        end
 endmodule
-
-
-
-module ram #(
-depth = 16,
-size = 16
-) (
-input clock,
-input [size-1:0] data,
-input [$clog2(depth)-1:0] write_address,
-input [$clog2(depth)-1:0] read_address,
-input we,
-output [size-1:0] q
-);
-reg [size-1:0] ram_block [0:depth-1];
-always@(posedge clock)
-    if(we)
-        ram_block[write_address] <= data;
-
-assign q = ram_block[read_address];
-
-endmodule
-        """
+"""
 
     # file creation
     with open(os.path.join(path, name_file), "w") as new_file:
