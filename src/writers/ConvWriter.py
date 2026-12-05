@@ -4,6 +4,7 @@
 # Francesco Ratto, Federico Manca (<name>.<surname>@unica.it)
 # Stefano Esposito
 
+import math
 import re
 import os
 import shutil
@@ -50,6 +51,32 @@ def raw_rom(name, values, coeff, types):
     text = ",\n".join("\t{" + ", ".join(str(v) for v in r) + "}" for r in raw)
     return (f"\tstatic const {ctype} {name}[{raw.shape[0]}][{raw.shape[1]}] = {{\n{text}}};\n"
             f"#pragma HLS ARRAY_RESHAPE variable={name} complete dim=2\n")
+
+
+# DSP packing of two products (two output channels, one shared activation): the DSP48E2 multiplies the
+# activation (B port, up to 18 bits) by w1 * 2^PACK_SHIFT + w0, formed in its 27-bit pre-adder. Weights of
+# up to 27 - PACK_SHIFT bits fit; each field holds a signed sum below 2^(PACK_SHIFT - 1).
+PACK_SHIFT = 22
+
+
+def fixed_type(types, name):
+    """(signed, width, fraction bits, wraps) of the ap_[u]fixed typedef `name` in a my_types header."""
+    m = re.search(r"typedef\s+ap_(u?)fixed<\s*(\d+)\s*,\s*(-?\d+)\s*(,[^>]*)?>\s*" + name + r"\s*;", types)
+    assert m, f"no ap_fixed typedef for {name}"
+    w, i = int(m.group(2)), int(m.group(3))
+    return m.group(1) != "u", w, w - i, "AP_SAT" not in (m.group(4) or "")
+
+
+def can_pack(types, act, coeff, products):
+    """Two products per DSP give the same ACT_mac sums as the fabric pe: each product is exact in ACT_mac
+    (enough fraction bits, so the per-product cast drops nothing), ACT_mac wraps (the sum mod 2^width does
+    not depend on how it is formed), and the sum of `products` products fits in a packed field."""
+    sa, wa, fa, _ = fixed_type(types, act)
+    sc, wc, fc, _ = fixed_type(types, coeff)
+    _, _, fm, wraps = fixed_type(types, "ACT_mac")
+    top = (wa - sa) + (wc - sc)                   # bits of the largest product magnitude
+    return (wraps and fm >= fa + fc and wa + (not sa) <= 18 and sc and wc <= 27 - PACK_SHIFT
+            and top + math.ceil(math.log2(products)) < PACK_SHIFT - 1)
 
 
 class ConvWriter(HLSWriter):
@@ -765,6 +792,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
         writes one word of P output channels. A depthwise Conv has P = S and R = 1: lane l of the window
         only feeds output channel l of the word. The weight actor sends one word of all the coefficients of
         a window word, the bias actor one word of P biases per output word. One pipelined loop, II 1.
+        With narrow weights (can_pack) a full Conv with an even P computes two output channels per DSP.
         """
         n, t = self.name, type_tag(self.name)
         a = {x.name: helper.get_attribute_value(x) for x in self.node.attribute}
@@ -859,6 +887,49 @@ void {actor}_{n}(stream<{word}> &{actor}_{n}_r) {{
                  f"pe_{n}.h": header("pe", pe_args)}
         fabric = ("#pragma HLS BIND_OP variable=prod op=mul impl=fabric\n"
                   if int(coeff_bits) <= FABRIC_MAX_WEIGHT_BITS else "")
+        packed = not dw and p % 2 == 0 and can_pack(types, act, coeff, m)
+        if packed:
+            sa, wa, fa, _ = fixed_type(types, act)
+            _, wc, fc, _ = fixed_type(types, coeff)
+            _, wm, fm, _ = fixed_type(types, "ACT_mac")
+            k, ia = PACK_SHIFT, f"ap_int<{wa}>" if sa else f"ap_uint<{wa}>"
+            channels = f"""		for (int q = 0; q < {p}; q += 2) {{
+#pragma HLS UNROLL
+			// output channels q and q + 1 share a DSP: a * (w1 * 2^{k} + w0) = a * w0 + a * w1 * 2^{k}, the {m}
+			// products of the window word summed in the DSP cascade; each field stays below 2^{k - 1}
+			ap_int<48> pk = 0;
+			for (int m = 0; m < {m}; m++) {{
+#pragma HLS UNROLL
+				const {ia} a = get_lane<{act}, {kk * s}>(win, m).range();
+				const ap_int<{wc}> w0 = get_lane<{coeff}, {lanes}>(w, q * {kk * s} + m).range();
+				const ap_int<{wc}> w1 = get_lane<{coeff}, {lanes}>(w, (q + 1) * {kk * s} + m).range();
+				pk += a * ((ap_int<27>(w1) << {k}) + ap_int<27>(w0));
+			}}
+			// the high field rounded, then the low one: the exact integer sums of the two channels; their
+			// low ACT_mac bits (fraction {fa} + {fc} -> {fm}) are the wrapping sums of the fabric pe
+			const ap_int<48> hi = (pk + (ap_int<48>(1) << {k - 1})) >> {k};
+			const ap_int<48> lo = pk - (hi << {k});
+			ACT_mac sum[2];
+			sum[0].range() = (lo << {fm - fa - fc}).range({wm - 1}, 0);
+			sum[1].range() = (hi << {fm - fa - fc}).range({wm - 1}, 0);
+			for (int j = 0; j < 2; j++) {{
+#pragma HLS UNROLL
+				acc[q + j] = (u == 0 ? (ACT_mac)get_lane<{coeff}, {p}>(b, q + j) : acc[q + j]) + sum[j];
+				set_lane<{out}, {p}>(o, q + j, ({out})acc[q + j]);
+			}}
+		}}"""
+        else:
+            channels = f"""		for (int q = 0; q < {p}; q++) {{
+#pragma HLS UNROLL
+			ACT_mac sum = 0;
+			for (int m = 0; m < {m}; m++) {{
+#pragma HLS UNROLL
+				ACT_mac prod = get_lane<{act}, {kk * s}>(win, {win_lane}) * get_lane<{coeff}, {lanes}>(w, {w_lane});
+{fabric}				sum += prod;
+			}}
+			acc[q] = (u == 0 ? (ACT_mac)get_lane<{coeff}, {p}>(b, q) : acc[q]) + sum;
+			set_lane<{out}, {p}>(o, q, ({out})acc[q]);
+		}}"""
         files[f"pe_{n}.cpp"] = f"""#include "stream_width_convert.h"
 #include "pe_{n}.h"
 
@@ -878,17 +949,7 @@ void pe_{n}({pe_args}) {{
 		const {window} win = input_0.read();
 		const {weights} w = weight_{n}_r.read();
 		{out_word} o;
-		for (int q = 0; q < {p}; q++) {{
-#pragma HLS UNROLL
-			ACT_mac sum = 0;
-			for (int m = 0; m < {m}; m++) {{
-#pragma HLS UNROLL
-				ACT_mac prod = get_lane<{act}, {kk * s}>(win, {win_lane}) * get_lane<{coeff}, {lanes}>(w, {w_lane});
-{fabric}				sum += prod;
-			}}
-			acc[q] = (u == 0 ? (ACT_mac)get_lane<{coeff}, {p}>(b, q) : acc[q]) + sum;
-			set_lane<{out}, {p}>(o, q, ({out})acc[q]);
-		}}
+{channels}
 		if (u == {nw - 1}) output_0.write(o);
 		u = u == {nw - 1} ? 0 : u + 1;
 	}}
