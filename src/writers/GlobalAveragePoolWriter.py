@@ -100,21 +100,21 @@ end"""
         """Sums of S channels per word, then C/S output words; the same arithmetic as at S = 1."""
         t, port = ins[0]
         g = type_tag(self.name)
+        c = self.chw(self.isizes)[0]
+        # sum stays in memory (one bank per lane): fully partitioned, 1280 sums took 15 k LUT. The same sum is
+        # read and written again C/S iterations later, which HLS is told; the first pixel stores, no clear loop.
+        part = f"#pragma HLS ARRAY_PARTITION dim=1 type=cyclic factor={s} variable=sum\n" if s > 1 else ""
         return f"""	ACT_mac sum[out_s_d_{g}];
-#pragma HLS ARRAY_PARTITION dim=1 type=complete variable=sum
-	// 23 fractional bits: the error of the rounded 1/(H*W) stays far below one output step
+{part}	// 23 fractional bits: the error of the rounded 1/(H*W) stays far below one output step
 	const ap_ufixed<24, 1, AP_RND> recip = 1.0 / (in_s_h_{g} * in_s_w_{g});
-	for (int c = 0; c < out_s_d_{g}; c++) {{
-#pragma HLS UNROLL
-		sum[c] = 0;
-	}}
 	for (int p = 0; p < in_s_h_{g} * in_s_w_{g}; p++) {{
 		for (int cw = 0; cw < in_s_d_{g} / {s}; cw++) {{
 #pragma HLS PIPELINE II=1
+#pragma HLS DEPENDENCE variable=sum inter true distance={c // s}
 			{word(t)} w = {port}.read();
 			for (int l = 0; l < {s}; l++) {{
 #pragma HLS UNROLL
-				sum[cw * {s} + l] = sum[cw * {s} + l] + get_lane<{t}, {s}>(w, l);
+				sum[cw * {s} + l] = (p == 0 ? ACT_mac(0) : sum[cw * {s} + l]) + get_lane<{t}, {s}>(w, l);
 			}}
 		}}
 	}}
@@ -277,24 +277,20 @@ void AAA(stream<ACT_CCC> &input_0, stream <ACT_BBB> &output_0) {
 	ACT_CCC in_val;
 	ACT_BBB out_val;
 	
-	ACT_mac sum[out_s_d_BBB];  // Ensure initialization happens only once
+	// sum stays in memory: fully partitioned, 1280 sums took 15 k LUT. The same sum is read and written again
+	// in_s_d iterations later, which HLS is told; the first pixel stores, so there is no clear loop.
+	ACT_mac sum[out_s_d_BBB];
 	// 23 fractional bits: the error of the rounded 1/(H*W) stays far below one output step
 	const ap_ufixed<24, 1, AP_RND> recip = 1.0 / (in_s_h_BBB * in_s_w_BBB);
 
-    #pragma HLS ARRAY_PARTITION dim=1 type=complete variable=sum
-
-    for(count = 0; count < out_s_d_BBB; count++){
-    #pragma HLS UNROLL
-        sum[count] = 0;
-    }
-
 	for(hout = 0; hout < in_s_h_BBB; hout++) {
 		for(wout = 0; wout < in_s_w_BBB; wout++) {
-#pragma HLS PIPELINE II=1
 			for (pin = 0; pin < in_s_d_BBB; pin++) {
+#pragma HLS PIPELINE II=1
+#pragma HLS DEPENDENCE variable=sum inter true distance=DISTANCE
 					input_0.read(in_val);
 
-					sum[pin] = sum[pin] + in_val;
+					sum[pin] = (hout == 0 && wout == 0 ? ACT_mac(0) : sum[pin]) + in_val;
 					}
 				}
 			}
@@ -312,7 +308,7 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
 """
      
 
-        content_file = content_file.replace("AAA", self.name)
+        content_file = content_file.replace("AAA", self.name).replace("DISTANCE", str(self.chw(self.isizes)[0]))
 
         number = ''.join(filter(str.isdigit, self.name))
         content_file = content_file.replace("BBB", "gap"+number)
