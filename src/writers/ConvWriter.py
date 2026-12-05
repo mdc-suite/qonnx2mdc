@@ -743,14 +743,16 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 			else {{
 				k = 0;
 				if (wout < out_s_w_{t} - 1) {{
-					wout++; tw += stride_w_{t}; cbank += stride_w_{t};
-					if (cbank >= {kw}) {{ cbank -= {kw}; caddr++; }}
-					if (cbank >= {kw}) {{ cbank -= {kw}; caddr++; }}
+					wout++; tw += stride_w_{t};
+					// the wrap is chosen from the old bank against constants, in parallel with the add: an add
+					// then two compare-subtract steps was the 4.4 ns critical path at a 3.3 ns target
+					const bool two = cbank >= {2 * kw} - stride_w_{t}, one = cbank >= {kw} - stride_w_{t};
+					cbank += two ? stride_w_{t} - {2 * kw} : one ? stride_w_{t} - {kw} : stride_w_{t};
+					caddr += two ? 2 : one ? 1 : 0;
 				}} else {{
 					wout = 0; tw = {kw - 1}; cbank = 0; caddr = 0; th += stride_h_{t};
-					base += stride_h_{t};
-					if (base >= {kh + 1}) base -= {kh + 1};
-					if (base >= {kh + 1}) base -= {kh + 1};
+					base += base >= {2 * (kh + 1)} - stride_h_{t} ? stride_h_{t} - {2 * (kh + 1)}
+					      : base >= {kh + 1} - stride_h_{t} ? stride_h_{t} - {kh + 1} : stride_h_{t};
 				}}
 			}}
 		}}

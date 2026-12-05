@@ -221,6 +221,19 @@ int main() {{
     assert reads <= iters <= reads + (h + 2 * pad) * c // s, (iters, reads, sends)
 
 
+def test_wrap_in_one_step():
+    """The window's first bank and row slot wrap with one select chosen from the old value, not with an add
+    followed by two compare-subtract steps: that chain was the critical path of every ImageNet line buffer
+    (4.36 ns at a 3.3 ns HLS target; 3.50 ns after the change)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 2, 1)
+        src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
+        assert "if (cbank >=" not in src and "if (base >=" not in src, src
+        assert "const bool two = cbank >=" in src
+
+
 def test_s_must_divide():
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
@@ -236,5 +249,6 @@ if __name__ == "__main__":
     test_parallel_line_buffer()
     test_one_read_per_memory()
     test_reads_while_sending()
+    test_wrap_in_one_step()
     test_s_must_divide()
     print("PASS")
