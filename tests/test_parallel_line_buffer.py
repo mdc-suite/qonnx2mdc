@@ -234,6 +234,20 @@ def test_wrap_in_one_step():
         assert "const bool two = cbank >=" in src
 
 
+def test_narrow_counters():
+    """Position counters are ap_uint as wide as their largest value, not int: as 32-bit int the compare of
+    the window row th with the input row hin was a 6-CARRY8 chain, the critical path of the routed ImageNet
+    design (4.3 ns at a 4 ns target). Case: 6x8x8, 3x3, pad 1, stride 2: padded 10x10, 2 channel words."""
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 3, 1)
+        src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
+        for v in ["hin", "win", "th", "tw", "cw", "reads", "sent", "k", "c"]:
+            assert not re.search(r"\bint\b[^;]*\b%s = " % v, src), v
+        assert "ap_uint<4> hin = 0" in src and "ap_uint<8> reads = 0" in src, src    # 10 rows; 10x10x2 = 200 reads
+
+
 def test_s_must_divide():
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
@@ -250,5 +264,6 @@ if __name__ == "__main__":
     test_one_read_per_memory()
     test_reads_while_sending()
     test_wrap_in_one_step()
+    test_narrow_counters()
     test_s_must_divide()
     print("PASS")

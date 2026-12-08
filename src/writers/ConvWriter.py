@@ -666,6 +666,14 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         act = "ACT_in" if self.is_Input_prev() else "ACT_" + type_tag(self.prev_layers[0].name)
         word, window = f"WORD{s}_{act}", f"WINDOW_{n}"
         lb = "line_buffer_" + n.replace("MaxPool", "mp")         # the line buffer actor of a MaxPool is line_buffer_mp_N
+        # counters as narrow as their largest value: as int, every compare of two positions was a 32-bit carry
+        # chain, and th -> hin compare -> cw was the critical path (14 logic levels) of the routed ImageNet design
+        ih, iw = self.model.get_tensor_shape(self.node.input[0])[2:]
+        oh, ow = self.model.get_tensor_shape(self.node.output[0])[2:]
+        hp, wp = ih + 2 * self.padding[0], iw + 2 * self.padding[1]
+        sh, sw = self.stride
+        cw_n, reps = ci // s, replays * (ci // s)
+        u = lambda top: f"ap_uint<{max(1, int(top).bit_length())}>"      # holds 0 .. top
 
         types_path = os.path.join(path_cpp, f"my_types_{n}.h")
         types = open(types_path).read()
@@ -707,11 +715,11 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 #pragma HLS ARRAY_PARTITION variable=buf dim=1 complete
 #pragma HLS ARRAY_PARTITION variable=buf dim=2 complete
 #pragma HLS DEPENDENCE variable=buf intra false
-	int hin = 0, win = 0, cw = 0, slot = 0, reads = 0;         // next input position and word, row slot of hin
-	int wbank = 0, waddr = 0;                                  // bank and address of column win
-	int th = {kh - 1}, tw = {kw - 1};                          // last position of the current window
+	{u(hp)} hin = 0; {u(wp)} win = 0; {u(cw_n)} cw = 0; {u(kh)} slot = 0; {u(hp * wp * cw_n)} reads = 0;   // next input position and word, row slot of hin
+	{u(kw)} wbank = 0; {u(wp // kw + 1)} waddr = 0;              // bank and address of column win
+	{u(kh - 1 + oh * sh)} th = {kh - 1}; {u(kw - 1 + ow * sw)} tw = {kw - 1};   // last position of the current window
 	int cbank = 0, caddr = 0, base = 0;                        // bank and address of its first column, slot of its first row
-	int wout = 0, k = 0, c = 0, sent = 0;                      // output column, word of the pixel, its channel word
+	{u(ow)} wout = 0; {u(reps)} k = 0; {u(cw_n)} c = 0; {u(oh * ow * reps)} sent = 0;   // output column, word of the pixel, its channel word
 	while (reads < READS || sent < SENDS) {{
 #pragma HLS PIPELINE II=1
 		if (sent < SENDS && (hin > th || (hin == th && win > tw))) {{
@@ -738,7 +746,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 			}}
 			output_0.write(wd);
 			sent++;
-			c = c < CW - 1 ? c + 1 : 0;
+			if (c < CW - 1) c++; else c = 0;
 			if (k < {replays} * CW - 1) k++;
 			else {{
 				k = 0;
@@ -770,7 +778,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 						if (wbank < {kw - 1}) wbank++; else {{ wbank = 0; waddr++; }}
 					}} else {{
 						win = 0; wbank = 0; waddr = 0; hin++;
-						slot = slot == {kh} ? 0 : slot + 1;
+						if (slot == {kh}) slot = 0; else slot++;
 					}}
 				}}
 			}}
