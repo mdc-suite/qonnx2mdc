@@ -746,7 +746,16 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 	{u(hp)} hin = 0; {u(wp)} win = 0; {u(cw_n)} cw = 0; {u(rows - 1)} slot = 0; {u(hp * wp * cw_n)} reads = 0;   // next input position and word, row slot of hin
 	{u(kw)} wbank = 0; {u((wp // kw + 1) * cw_n)} waddr = 0;   // bank of column win, its address x CW
 	{u(kh - 1 + oh * sh)} th = {kh - 1}; {u(kw - 1 + ow * sw)} tw = {kw - 1};   // last position of the current window
-	int cbank = 0;                                             // bank of its first column
+	{u(kh - 1 + (oh + 1) * sh)} thr = {kh - 1} + stride_h_{t};    // th + stride_h, the last row the reads may reach: a register, not an add before the compare
+	{u(kw - 1)} cbank = 0;                                     // bank of its first column
+	// lo[b] = b < cbank, a register each, set when cbank moves: as a compare of a 32-bit int cbank in front of
+	// the bank address select it was the routed critical path of the line buffers (15 logic levels, 4.9 ns)
+	bool lo[{kw}] = {{{', '.join(['false'] * kw)}}};
+#pragma HLS ARRAY_PARTITION variable=lo complete
+	// bank of window column j, (cbank + j) % K_w, a register each: computed from cbank (add, compare, select
+	// before the bank mux) it was the next critical path, 4.1 ns at a 3.3 ns target
+	{u(kw - 1)} bsel[{kw}] = {{{', '.join(str(j) for j in range(kw))}}};
+#pragma HLS ARRAY_PARTITION variable=bsel complete
 	// row slot of each window row, a register each: computed from one first-row slot (add, compare, select
 	// before the row mux) it was the critical path of the stride-2 line buffers, 4.9 ns
 	{u(rows - 1)} wrow[{kh}] = {{{', '.join(str(i) for i in range(kh))}}};
@@ -754,6 +763,9 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 	{u((wp // kw + 2) * cw_n)} caddr = 0, caddr1 = CW;        // address x CW of its first column in banks >= cbank, and in banks < cbank
 	{u(ow)} wout = 0; {u(reps)} k = 0; {u(cw_n)} c = 0; {u(oh * ow * reps)} sent = 0;   // output column, word of the pixel, its channel word
 	{u(hp)} hin_d = 0; {u(wp)} win_d = 0;                      // hin and win one iteration before
+	// row hin and column win are padding, registers set when hin and win move: computed from hin and win (HLS made
+	// the range check a subtract and a compare before the store) it was the critical path, 3.9 ns at 3.3
+	bool prow = pad_h_{t} > 0, pcol = pad_w_{t} > 0;
 	while (reads < READS || sent < SENDS) {{
 #pragma HLS PIPELINE II=1
 		const bool ready = hin_d > th || (hin_d == th && win_d > tw);   // window complete, stored >= 2 iterations ago
@@ -767,7 +779,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 #pragma HLS UNROLL
 				for (int b = 0; b < {kw}; b++) {{
 #pragma HLS UNROLL
-					v[r][b] = buf[r][b][(b < cbank ? caddr1 : caddr) + c];
+					v[r][b] = buf[r][b][(lo[b] ? caddr1 : caddr) + c];
 				}}
 			}}
 			{window} wd;
@@ -776,8 +788,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 				const int row = wrow[i];
 				for (int j = 0; j < {kw}; j++) {{
 #pragma HLS UNROLL
-					const int bank = cbank + j >= {kw} ? cbank + j - {kw} : cbank + j;
-					wd.range(((i * {kw} + j) + 1) * {s} * {act}::width - 1, (i * {kw} + j) * {s} * {act}::width) = v[row][bank];
+					wd.range(((i * {kw} + j) + 1) * {s} * {act}::width - 1, (i * {kw} + j) * {s} * {act}::width) = v[row][bsel[j]];
 				}}
 			}}
 			// non-blocking: while the next stage holds the window words back, the reads go on (up to stride_h rows
@@ -794,11 +805,23 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 						// the wrap is chosen from the old bank against constants, in parallel with the add: an add
 						// then two compare-subtract steps was the 4.4 ns critical path at a 3.3 ns target
 						const bool two = cbank >= {2 * kw} - stride_w_{t}, one = cbank >= {kw} - stride_w_{t};
-						cbank += two ? stride_w_{t} - {2 * kw} : one ? stride_w_{t} - {kw} : stride_w_{t};
+						const int nc = cbank + (two ? stride_w_{t} - {2 * kw} : one ? stride_w_{t} - {kw} : stride_w_{t});
+						cbank = nc;
+						for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+							lo[b] = b < nc;
+							const int bj = nc + b;
+							bsel[b] = bj >= {kw} ? bj - {kw} : bj;
+						}}
 						caddr += two ? 2 * CW : one ? CW : 0;
 						caddr1 += two ? 2 * CW : one ? CW : 0;
 					}} else {{
-						wout = 0; tw = {kw - 1}; cbank = 0; caddr = 0; caddr1 = CW; th += stride_h_{t};
+						wout = 0; tw = {kw - 1}; cbank = 0; caddr = 0; caddr1 = CW; th += stride_h_{t}; thr += stride_h_{t};
+						for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+							lo[b] = false;
+							bsel[b] = b;
+						}}
 						for (int i = 0; i < {kh}; i++) {{
 #pragma HLS UNROLL
 							wrow[i] += wrow[i] >= {2 * rows} - stride_h_{t} ? stride_h_{t} - {2 * rows}
@@ -808,8 +831,8 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 				}}
 			}}
 		}}
-		if (reads < READS && hin <= th + stride_h_{t}) {{
-			const bool pad = hin < pad_h_{t} || hin >= pad_h_{t} + in_s_h_{t} || win < pad_w_{t} || win >= pad_w_{t} + in_s_w_{t};
+		if (reads < READS && hin <= thr) {{
+			const bool pad = prow || pcol;
 			{word} x = 0;
 			if (pad || input_0.read_nb(x)) {{
 				buf[slot][wbank][waddr + cw] = x;
@@ -818,9 +841,12 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 				else {{
 					cw = 0;
 					if (win < WP - 1) {{
+						pcol = win < pad_w_{t} - 1 || win >= pad_w_{t} + in_s_w_{t} - 1;   // of win + 1, compared on win
 						win++;
 						if (wbank < {kw - 1}) wbank++; else {{ wbank = 0; waddr += CW; }}
 					}} else {{
+						prow = hin < pad_h_{t} - 1 || hin >= pad_h_{t} + in_s_h_{t} - 1;   // of hin + 1
+						pcol = pad_w_{t} > 0;
 						win = 0; wbank = 0; waddr = 0; hin++;
 						if (slot == {rows - 1}) slot = 0; else slot++;
 					}}

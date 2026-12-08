@@ -271,6 +271,37 @@ def test_narrow_counters():
         assert "ap_uint<4> hin = 0" in src and "ap_uint<8> reads = 0" in src, src    # 10 rows; 10x10x2 = 200 reads
 
 
+def test_bank_flags_are_registers():
+    """cbank is an ap_uint and the bank address select reads one flag register per bank (lo[b] = b < cbank,
+    set when cbank moves), and the window bank mux one bank register per column (bsel[j] = (cbank + j) % K_w),
+    not a compare of cbank: as a 32-bit int compare in front of the LUTRAM address it
+    was the routed critical path of the ImageNet design (line_buffer_Conv_43, 15 logic levels, WNS -0.910 ns
+    at 4 ns). The C simulation in test_parallel_line_buffer checks the values; this checks the source."""
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 3, 1)
+        src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
+        assert "ap_uint<2> cbank = 0" in src and "int cbank = " not in src, src    # banks 0..2
+        assert "(lo[b] ? caddr1 : caddr)" in src and "(b < cbank ?" not in src, src
+        # the bank of window column j is a register too (cbank + j before the bank mux was the next path, 4.1 ns)
+        assert "v[row][bsel[j]]" in src and "const int cj = cbank + j" not in src, src
+
+
+def test_read_checks_are_registers():
+    """The read side decides from registers: padding flags prow and pcol (set when hin and win move) and
+    thr = th + stride_h (moved with th). Computed from hin, win and th, the range check (a subtract and a compare,
+    as HLS builds hin < 1 || hin >= 113) was the HLS critical path of the ImageNet line buffers, 3.9 ns at a
+    3.3 ns target. test_parallel_line_buffer checks the values in C simulation, padded and unpadded."""
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 3, 1)
+        src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
+        assert "const bool pad = prow || pcol;" in src and "hin < pad_h_" not in src.split("prow =")[0], src
+        assert "hin <= thr)" in src and "hin <= th + " not in src, src
+
+
 def test_send_does_not_block_reads():
     """The window word is sent with write_nb: while the next stage holds it back, the loop keeps reading input
     (up to stride_h rows ahead). With a blocking write the whole loop stopped, reads too, and the ImageNet
@@ -310,5 +341,7 @@ if __name__ == "__main__":
     test_narrow_counters()
     test_stride_two_reads_ahead()
     test_send_does_not_block_reads()
+    test_bank_flags_are_registers()
+    test_read_checks_are_registers()
     test_s_must_divide()
     print("PASS")
