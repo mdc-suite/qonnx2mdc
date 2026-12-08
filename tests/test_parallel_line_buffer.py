@@ -283,7 +283,9 @@ def test_bank_flags_are_registers():
         writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 3, 1)
         src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
         assert "ap_uint<2> cbank = 0" in src and "int cbank = " not in src, src    # banks 0..2
-        assert "(lo[b] ? caddr1 : caddr)" in src and "(b < cbank ?" not in src, src
+        # since the read address is a register (test_read_address_is_a_register), the bank flag is compared against
+        # constants when the pixel moves, and selects the next pixel's base
+        assert "pb[b] = lo ? na1 : na;" in src and "(b < cbank" not in src and "b < nc" not in src, src
         # the bank of window column j is a register too (cbank + j before the bank mux was the next path, 4.1 ns)
         assert "v[row][bsel[j]]" in src and "const int cj = cbank + j" not in src, src
 
@@ -322,6 +324,27 @@ def test_send_does_not_block_reads():
         assert "const bool ready = hin_d > th || (hin_d == th && win_d > tw);" in src
 
 
+def test_read_address_is_a_register():
+    """Each bank is read at a register, ra[b]. The address of the next word, ran[b], comes from counters that run
+    one word ahead, and a send only moves ra to ran. When the send's success chose the channel word c and the
+    address add of the next load, the write handshake to the BRAM address took 7 to 10 logic levels: the 32
+    failing endpoints of the routed ImageNet design (WNS -0.241 ns at 4 ns), closed only by post-route phys_opt.
+    test_parallel_line_buffer checks the window values in C simulation; this checks the source."""
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 2, 1)
+        src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
+        assert "v[r][b] = buf[r][b][ra[b]];" in src and "+ c];" not in src, src
+        send = src[src.index("output_0.write_nb(wd)"):src.index("if (reads < READS")]
+        assert "ra[b] = ran[b];" in send and "ran[b] = ran[b] + 1;" in send and "ran[b] = pb[b];" in send, send
+        # the lookahead starts one word ahead: its first advance is before the loop
+        assert src.index("ran[b] = ran[b] + 1;") < src.index("while (reads < READS"), src
+        # the next address moves by + 1, to the pixel base or to the next pixel's base, chosen by flag registers
+        # (an add of the channel word c after two compares and the base adds was 4.4 to 5.0 ns at a 3.3 ns target)
+        assert "const bool c0 = cl, k0 = kl, w0 = wl;" in src and "+ c;" not in src, src
+
+
 def test_s_must_divide():
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
@@ -341,6 +364,7 @@ if __name__ == "__main__":
     test_narrow_counters()
     test_stride_two_reads_ahead()
     test_send_does_not_block_reads()
+    test_read_address_is_a_register()
     test_bank_flags_are_registers()
     test_read_checks_are_registers()
     test_s_must_divide()

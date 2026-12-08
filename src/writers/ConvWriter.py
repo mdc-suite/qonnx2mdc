@@ -694,6 +694,55 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         # nothing, and the burst of window words starved the next stage: 140 k instead of 110 k cycles per
         # ImageNet image on the board (Conv_4 and Conv_10 in the RTL simulation)
         rows = kh + sh
+        # c, k_n, wout_n, cbank_n, caddr and caddr1 run one window word ahead and give ran[b], the read address of
+        # each bank for the next word; this moves them one word on. The cases are chosen by the flags cl, kl, wl
+        # (c, k_n, wout_n at their last value, registers set one step ahead), and ran moves by + 1, back to the
+        # pixel's base pb[b], or to the next pixel's base: computed from compares, selects and two adds of k_n,
+        # wout_n, caddr and c in one chain it was 4.4 to 5.0 ns at a 3.3 ns HLS target
+        ahead = lambda ind: "\n".join(ind + l for l in f"""{{
+	const bool c0 = cl, k0 = kl, w0 = wl;                    // k0 implies c0: the pixel's words are R x CW
+	if (!c0) {{
+		for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+			ran[b] = ran[b] + 1;
+		}}
+	}} else if (!k0) {{
+		for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+			ran[b] = pb[b];
+		}}
+	}} else if (!w0) {{
+		// the wrap is chosen from the old bank against constants, in parallel with the adds; bank b is below
+		// the new first bank cbank_n + d when cbank_n > b - d
+		const bool two = cbank_n >= {2 * kw} - stride_w_{t}, one = cbank_n >= {kw} - stride_w_{t};
+		const {addr} na = caddr + (two ? 2 * CW : one ? CW : 0), na1 = caddr1 + (two ? 2 * CW : one ? CW : 0);
+		for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+			const bool lo = two ? (int)cbank_n > b - (stride_w_{t} - {2 * kw})
+			              : one ? (int)cbank_n > b - (stride_w_{t} - {kw}) : (int)cbank_n > b - stride_w_{t};
+			pb[b] = lo ? na1 : na;
+			ran[b] = lo ? na1 : na;
+		}}
+		cbank_n = cbank_n + (two ? stride_w_{t} - {2 * kw} : one ? stride_w_{t} - {kw} : stride_w_{t});
+		caddr = na; caddr1 = na1;
+	}} else {{
+		cbank_n = 0; caddr = 0; caddr1 = CW;
+		for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+			pb[b] = 0;
+			ran[b] = 0;
+		}}
+	}}
+	cl = c0 ? CW == 1 : c == CW - 2;
+	if (c0) c = 0; else c++;
+	kl = k0 ? {replays} * CW == 1 : k_n == {replays} * CW - 2;
+	if (k0) k_n = 0; else k_n++;
+	if (k0) {{
+		wl = w0 ? out_s_w_{t} == 1 : wout_n == out_s_w_{t} - 2;
+		if (w0) wout_n = 0; else wout_n++;
+	}}
+}}""".split("\n")).replace(ind + "#pragma", "#pragma")
+        addr = f"ap_uint<{max(1, int((wp // kw + 2) * cw_n).bit_length())}>"
 
         types_path = os.path.join(path_cpp, f"my_types_{n}.h")
         types = open(types_path).read()
@@ -748,10 +797,6 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 	{u(kh - 1 + oh * sh)} th = {kh - 1}; {u(kw - 1 + ow * sw)} tw = {kw - 1};   // last position of the current window
 	{u(kh - 1 + (oh + 1) * sh)} thr = {kh - 1} + stride_h_{t};    // th + stride_h, the last row the reads may reach: a register, not an add before the compare
 	{u(kw - 1)} cbank = 0;                                     // bank of its first column
-	// lo[b] = b < cbank, a register each, set when cbank moves: as a compare of a 32-bit int cbank in front of
-	// the bank address select it was the routed critical path of the line buffers (15 logic levels, 4.9 ns)
-	bool lo[{kw}] = {{{', '.join(['false'] * kw)}}};
-#pragma HLS ARRAY_PARTITION variable=lo complete
 	// bank of window column j, (cbank + j) % K_w, a register each: computed from cbank (add, compare, select
 	// before the bank mux) it was the next critical path, 4.1 ns at a 3.3 ns target
 	{u(kw - 1)} bsel[{kw}] = {{{', '.join(str(j) for j in range(kw))}}};
@@ -760,12 +805,26 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 	// before the row mux) it was the critical path of the stride-2 line buffers, 4.9 ns
 	{u(rows - 1)} wrow[{kh}] = {{{', '.join(str(i) for i in range(kh))}}};
 #pragma HLS ARRAY_PARTITION variable=wrow complete
-	{u((wp // kw + 2) * cw_n)} caddr = 0, caddr1 = CW;        // address x CW of its first column in banks >= cbank, and in banks < cbank
+	{addr} caddr = 0, caddr1 = CW;        // address x CW of its first column in banks >= cbank, and in banks < cbank
 	{u(ow)} wout = 0; {u(reps)} k = 0; {u(cw_n)} c = 0; {u(oh * ow * reps)} sent = 0;   // output column, word of the pixel, its channel word
 	{u(hp)} hin_d = 0; {u(wp)} win_d = 0;                      // hin and win one iteration before
 	// row hin and column win are padding, registers set when hin and win move: computed from hin and win (HLS made
 	// the range check a subtract and a compare before the store) it was the critical path, 3.9 ns at 3.3
 	bool prow = pad_h_{t} > 0, pcol = pad_w_{t} > 0;
+	// read address of each bank, a register: ra[b] for the window word being sent, ran[b] for the next one, and a
+	// send moves ra to ran. When the send's success chose c and the address add of the next load, that was the
+	// routed critical path of the line buffers (write handshake to BRAM address, 7 to 10 logic levels, WNS
+	// -0.241 ns at 4 ns), closed only by post-route phys_opt. pb[b] is the address of the next word's pixel
+	// (channel word 0) in bank b. Whether bank b is below the first window bank cbank is compared against
+	// constants when the pixel moves: as a compare of a 32-bit int cbank in front of the bank address select it was
+	// the routed critical path of the line buffers (15 logic levels, 4.9 ns)
+	{addr} ra[{kw}] = {{{', '.join(['0'] * kw)}}}, ran[{kw}] = {{{', '.join(['0'] * kw)}}}, pb[{kw}] = {{{', '.join(['0'] * kw)}}};
+#pragma HLS ARRAY_PARTITION variable=ra complete
+#pragma HLS ARRAY_PARTITION variable=ran complete
+#pragma HLS ARRAY_PARTITION variable=pb complete
+	{u(reps)} k_n = 0; {u(ow)} wout_n = 0; {u(kw - 1)} cbank_n = 0;   // k, wout and cbank of the next word
+	bool cl = CW == 1, kl = {replays} * CW == 1, wl = out_s_w_{t} == 1;   // c, k_n, wout_n at their last value
+{ahead("	")}
 	while (reads < READS || sent < SENDS) {{
 #pragma HLS PIPELINE II=1
 		const bool ready = hin_d > th || (hin_d == th && win_d > tw);   // window complete, stored >= 2 iterations ago
@@ -779,7 +838,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 #pragma HLS UNROLL
 				for (int b = 0; b < {kw}; b++) {{
 #pragma HLS UNROLL
-					v[r][b] = buf[r][b][(lo[b] ? caddr1 : caddr) + c];
+					v[r][b] = buf[r][b][ra[b]];
 				}}
 			}}
 			{window} wd;
@@ -796,7 +855,6 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 			// ImageNet image on the board, the stride-2 Conv_4 held back by the width converter after its pe
 			if (output_0.write_nb(wd)) {{
 				sent++;
-				if (c < CW - 1) c++; else c = 0;
 				if (k < {replays} * CW - 1) k++;
 				else {{
 					k = 0;
@@ -809,17 +867,13 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 						cbank = nc;
 						for (int b = 0; b < {kw}; b++) {{
 #pragma HLS UNROLL
-							lo[b] = b < nc;
 							const int bj = nc + b;
 							bsel[b] = bj >= {kw} ? bj - {kw} : bj;
 						}}
-						caddr += two ? 2 * CW : one ? CW : 0;
-						caddr1 += two ? 2 * CW : one ? CW : 0;
 					}} else {{
-						wout = 0; tw = {kw - 1}; cbank = 0; caddr = 0; caddr1 = CW; th += stride_h_{t}; thr += stride_h_{t};
+						wout = 0; tw = {kw - 1}; cbank = 0; th += stride_h_{t}; thr += stride_h_{t};
 						for (int b = 0; b < {kw}; b++) {{
 #pragma HLS UNROLL
-							lo[b] = false;
 							bsel[b] = b;
 						}}
 						for (int i = 0; i < {kh}; i++) {{
@@ -829,6 +883,11 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 						}}
 					}}
 				}}
+				for (int b = 0; b < {kw}; b++) {{
+#pragma HLS UNROLL
+					ra[b] = ran[b];
+				}}
+{ahead("				")}
 			}}
 		}}
 		if (reads < READS && hin <= thr) {{
