@@ -271,6 +271,26 @@ def test_narrow_counters():
         assert "ap_uint<4> hin = 0" in src and "ap_uint<8> reads = 0" in src, src    # 10 rows; 10x10x2 = 200 reads
 
 
+def test_send_does_not_block_reads():
+    """The window word is sent with write_nb: while the next stage holds it back, the loop keeps reading input
+    (up to stride_h rows ahead). With a blocking write the whole loop stopped, reads too, and the ImageNet
+    design ran at 140 k cycles per image instead of 110 k (RTL simulation and board: the stride-2 Conv_4 held
+    back by the width converter after its pe). C simulation streams are never full, so this checks the source;
+    the RTL simulation of the network is the behaviour check."""
+    with tempfile.TemporaryDirectory() as tmp:
+        writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
+        d = os.path.join(out, "Cpp", "Conv_0")
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, 2, 1)
+        src = open(os.path.join(d, "line_buffer_Conv_0.cpp")).read()
+        assert "if (output_0.write_nb(wd)) {" in src and "output_0.write(wd)" not in src, src
+        # the counters of the sent word only move when the write went through
+        assert src.index("output_0.write_nb(wd)") < src.index("sent++")
+        # the window decides from the read position one iteration before, so its last value was stored >= 2
+        # iterations earlier; "inter false" let a load overtake the store of the iteration before (X in RTL)
+        assert "#pragma HLS DEPENDENCE variable=buf inter RAW distance=2 true" in src and "variable=buf inter false" not in src
+        assert "const bool ready = hin_d > th || (hin_d == th && win_d > tw);" in src
+
+
 def test_s_must_divide():
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
@@ -289,5 +309,6 @@ if __name__ == "__main__":
     test_wrap_in_one_step()
     test_narrow_counters()
     test_stride_two_reads_ahead()
+    test_send_does_not_block_reads()
     test_s_must_divide()
     print("PASS")
