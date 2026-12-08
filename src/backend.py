@@ -177,6 +177,7 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
     writer_list = []
     bypass = set()
     produced, consumed = {}, {}         # stream words of the parallel design, see XDFWriter
+    takes_input = []                    # S of the actors that read the network input
     for node in onnx_model.graph.node:
         writer_function = mapping.get(node.op_type)
         if writer_function is None:
@@ -199,13 +200,18 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
             bits = int(re.search(r"int\(size=(\d+)\) output_0", cal).group(1)) // lanes
             produced[last] = (lanes, bits, math.prod(onnx_model.get_tensor_shape(node.output[0])))
             consumed[first] = s
+            if node.input[0] == onnx_model.graph.input[0].name:
+                takes_input.append(s)
         writer_list.append(Writer)
 
     depths = skip_fifo_depths(onnx_model)
     words = None
     if parallel is not None:
-        # network input and output: one value per word
-        produced[""] = (1, json_file[str(init.net_input)]["INPUT"][0],
+        # network input: words of the S values its consumers read (one pixel of the first Conv), so the input
+        # port does not limit the rate (one 8-bit value per cycle was 150 528 cycles per ImageNet image, more
+        # than the 109 760 of the slowest actor); network output: one value per word
+        s_in = takes_input[0] if len(set(takes_input)) == 1 else 1
+        produced[""] = (s_in, json_file[str(init.net_input)]["INPUT"][0],
                         math.prod(onnx_model.get_tensor_shape(onnx_model.graph.input[0].name)))
         consumed[""] = 1
         words = (produced, consumed)

@@ -104,6 +104,9 @@ class XDFWriter():
         
 
         _ , input_n_bits,_ , _, _ , _ = self.node_list[0].get_my_size(spec_node = str(self.node_list[0].init.net_input))
+        if self.words and "" in self.words[0]:          # parallel design: S input values per word
+            lanes, bits, _ = self.words[0][""]
+            input_n_bits = lanes * bits
 
         # if the net input id is in the list of keys of any layer for bit
         # size directives, then, for that layer, take the input size

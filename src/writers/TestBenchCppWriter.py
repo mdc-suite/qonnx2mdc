@@ -164,12 +164,18 @@ class TestBenchCppWriter():
         for folder in folders:
             for e in self.external(folder):
                 lines.append(f"    static hls::stream<ap_uint<{self.width[e]}>> {var(e)};")
+        # each network input port gets words of W / ACT_in::width values (one pixel of a parallel design,
+        # S values of an actor with S > 1), value 0 in the low bits
+        lines += [f"    ap_uint<{self.width[e]}> in_{k} = 0; int lane_{k} = 0;" for k, e in enumerate(net_in)]
         lines += ["    for (int image = 0; image < images; image++) {",
                   "        for (int i = 0; i < n; i++) {",
                   "            double d;",
                   "            if (fscanf(f, \"%lf\", &d) != 1) { printf(\"input file too short\\n\"); return 1; }",
-                  "            ACT_in v = d; " + " ".join(f"put({var(e)}, v);" for e in net_in),
-                  "        }"]
+                  "            ACT_in v = d;"]
+        for k, e in enumerate(net_in):
+            lines += [f"            in_{k}.range((lane_{k} + 1) * ACT_in::width - 1, lane_{k} * ACT_in::width) = v.range();",
+                      f"            if (++lane_{k} == {self.width[e]} / ACT_in::width) {{ lane_{k} = 0; put({var(e)}, in_{k}); }}"]
+        lines += ["        }"]
         for folder in self.order(folders, edges):
             ext = self.external(folder)
             lines.append(f"        tb_{folder}({', '.join(var(e) for e in ext)});")
