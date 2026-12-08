@@ -35,17 +35,32 @@ def group_weights_hwc(weights, group):
 FABRIC_MAX_WEIGHT_BITS = 4
 
 
-def raw_rom(name, values, coeff, types):
+def raw_rom(name, values, coeff, types, packed=False):
     """C declaration of a ROM of `values` in the fixed-point type `coeff` (its typedef is in `types`), stored
     as the raw bits in plain integers, rounded half to even and saturated as the AP_RND_CONV, AP_SAT cast of a
     literal does; the actor reads a value with from_raw<coeff>(...) (stream_width_convert.h). An initializer
-    of ap_fixed literals made g++ run out of memory on the 1.28 M coefficients of an ImageNet classifier."""
+    of ap_fixed literals made g++ run out of memory on the 1.28 M coefficients of an ImageNet classifier.
+    packed: each row is instead the bytes of its whole word, lanes of `bits` bits side by side, lane 0 in the
+    low bits; the actor copies byte j to bits 8j..8j+7 of the word."""
     m = re.search(r"typedef\s+ap_(u?)fixed<\s*(\d+)\s*,\s*(-?\d+)\s*,\s*AP_RND_CONV\s*,\s*AP_SAT\s*>\s*" + coeff + r"\s*;",
                   types)
     assert m, f"no ap_fixed<W, I, AP_RND_CONV, AP_SAT> typedef for {coeff}"
     unsigned, bits, integer = m.group(1) == "u", int(m.group(2)), int(m.group(3))
     lo, hi = (0, 2 ** bits - 1) if unsigned else (-2 ** (bits - 1), 2 ** (bits - 1) - 1)
     raw = np.clip(np.round(np.asarray(values, dtype=np.float64) * 2.0 ** (bits - integer)), lo, hi).astype(np.int64)
+    if packed:
+        # each row as the bits of its word (lane 0 in the low bits), in bytes: a ROM of 4-bit weights in chars
+        # kept 8 bits per weight (HLS does not trim them), 1622 BRAM18 in the ImageNet design instead of ~1200
+        nbytes = (raw.shape[1] * bits + 7) // 8
+        rows = []
+        for r in raw:
+            word = 0
+            for i, v in enumerate(r):
+                word |= (int(v) & (2 ** bits - 1)) << (i * bits)
+            rows.append(word.to_bytes(nbytes, "little"))
+        text = ",\n".join("\t{" + ", ".join(str(b) for b in r) + "}" for r in rows)
+        return (f"\tstatic const unsigned char {name}[{len(rows)}][{nbytes}] = {{\n{text}}};\n"
+                f"#pragma HLS ARRAY_RESHAPE variable={name} complete dim=2\n")
     ctype = next(c for b, c in [(8, "char"), (16, "short"), (32, "int"), (64, "long long")] if bits <= b)
     ctype = ("unsigned " if unsigned else "signed ") + ctype
     text = ",\n".join("\t{" + ", ".join(str(v) for v in r) + "}" for r in raw)
@@ -856,6 +871,9 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
         open(types_path, "w").write(types[:i] + new + types[i:])
         shutil.copy(STREAM_WORD_H, os.path.join(path_cpp, "stream_width_convert.h"))
 
+        coeff_bits = fixed_type(types, coeff)[1]
+        nbytes = lambda l: (l * coeff_bits + 7) // 8
+
         def source(actor, word, values):
             r, l = values.shape
             return f"""#include "stream_width_convert.h"
@@ -864,15 +882,15 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 // one word of {l} values per output pixel and row, rows 0 to {r - 1} in turn
 void {actor}_{n}(stream<{word}> &{actor}_{n}_r) {{
 #pragma HLS INTERFACE ap_ctrl_none port=return
-{raw_rom("rom", values, coeff, types)}	int k = 0;
+{raw_rom("rom", values, coeff, types, packed=True)}	int k = 0;
 	for (int it = 0; it < out_s_h_{t} * out_s_w_{t} * {r}; it++) {{
 #pragma HLS PIPELINE II=1
-		{word} w;
-		for (int i = 0; i < {l}; i++) {{
+		ap_uint<{nbytes(l) * 8}> w;
+		for (int j = 0; j < {nbytes(l)}; j++) {{
 #pragma HLS UNROLL
-			set_lane<{coeff}, {l}>(w, i, from_raw<{coeff}>(rom[k][i]));
+			w.range(8 * j + 7, 8 * j) = rom[k][j];
 		}}
-		{actor}_{n}_r.write(w);
+		{actor}_{n}_r.write(({word})w);
 		k = k == {r - 1} ? 0 : k + 1;
 	}}
 }}
