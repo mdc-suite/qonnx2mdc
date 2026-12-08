@@ -179,19 +179,13 @@ def test_one_read_per_memory():
         assert reads == [("r", "b")], reads
 
 
-def test_reads_while_sending():
-    """The loop reads an input word and sends a window word in the same cycle, so one image takes about
-    max(input words, window words) iterations (cycles at II = 1), not their sum. When each cycle did one or
-    the other, the producer behind a 32-deep FIFO stalled during every burst of window words (MNIST RTL
-    simulation: 102507 cycles per image instead of 60447)."""
-    if not os.path.isdir(VITIS_INCLUDE):
-        print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
-        return
-    c, h, k, pad, s = 6, 8, 3, 1, 2
+def count_iterations(c, h, k, pad, stride, s, replays):
+    """Loop iterations (cycles at II = 1) of one image of the line buffer, all input there and the output
+    never full; returns (iterations, window words sent, input words left)."""
     with tempfile.TemporaryDirectory() as tmp:
-        writer, out = generate(tmp, (c, h, k, pad, 1, 1))
+        writer, out = generate(tmp, (c, h, k, pad, stride, 1))
         d = os.path.join(out, "Cpp", "Conv_0")
-        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, s, 1)
+        writer.write_parallel_line_buffer(os.path.join(out, "CAL"), d, s, replays)
         header = open(os.path.join(d, "line_buffer_Conv_0.h")).read()
         word = re.search(r"stream\s*<\s*(\w+)\s*>\s*&\s*input_0", header).group(1)
         cpp = os.path.join(d, "line_buffer_Conv_0.cpp")
@@ -214,11 +208,40 @@ int main() {{
         assert r.returncode == 0, r.stderr[-1500:]
         lines = subprocess.run([os.path.join(d, "sim")], capture_output=True, text=True).stdout.splitlines()
         line = [l for l in lines if l[:1].isdigit()][-1]          # skip the INFO and WARNING lines of hls::stream
-    iters, sent, left = map(int, line.split())
+    return tuple(map(int, line.split()))
+
+
+def test_reads_while_sending():
+    """The loop reads an input word and sends a window word in the same cycle, so one image takes about
+    max(input words, window words) iterations (cycles at II = 1), not their sum. When each cycle did one or
+    the other, the producer behind a 32-deep FIFO stalled during every burst of window words (MNIST RTL
+    simulation: 102507 cycles per image instead of 60447)."""
+    if not os.path.isdir(VITIS_INCLUDE):
+        print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
+        return
+    c, h, k, pad, s = 6, 8, 3, 1, 2
+    iters, sent, left = count_iterations(c, h, k, pad, 1, s, 1)
     reads, sends = (h + 2 * pad) ** 2 * c // s, h * h * c // s        # 300 positions, 192 window words
-    assert sent == sends and left == 0, line
+    assert sent == sends and left == 0, (iters, sent, left)
     # the sends after the last read: the last row of windows, at most W + 2 * pad positions of CW words
     assert reads <= iters <= reads + (h + 2 * pad) * c // s, (iters, reads, sends)
+
+
+def test_stride_two_reads_ahead():
+    """Stride 2: the ring holds K_h + 2 rows, so both new rows of the next window row are read while this one
+    is sent, and one image takes about max(input words, window words) iterations. With K_h + 1 rows the
+    second row was read while nothing was sent: on the board, 140 k cycles per ImageNet image instead of
+    110 k (the stride-2 depthwise Conv_4 and Conv_10 starved the stages after them).
+    Case: 6x8x8, 3x3, pad 1, stride 2, S = 2, each window word sent 6 times: 300 reads, 288 window words."""
+    if not os.path.isdir(VITIS_INCLUDE):
+        print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
+        return
+    c, h, k, pad, s, replays = 6, 8, 3, 1, 2, 6
+    iters, sent, left = count_iterations(c, h, k, pad, 2, s, replays)
+    reads, sends = (h + 2 * pad) ** 2 * c // s, (h // 2) ** 2 * c // s * replays
+    assert sent == sends and left == 0, (iters, sent, left)
+    # the sends after the last read: the last row of windows, W_out positions of replays x CW words
+    assert iters <= max(reads, sends) + (h // 2) * replays * c // s, (iters, reads, sends)
 
 
 def test_wrap_in_one_step():
@@ -265,5 +288,6 @@ if __name__ == "__main__":
     test_reads_while_sending()
     test_wrap_in_one_step()
     test_narrow_counters()
+    test_stride_two_reads_ahead()
     test_s_must_divide()
     print("PASS")
