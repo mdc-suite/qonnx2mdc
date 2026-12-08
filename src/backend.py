@@ -528,6 +528,9 @@ def generate_FIFO_file(path):
 // distributed RAM, and dout comes from one register, without a multiplexer.
 //
 // Capacity: depth words in the RAM plus one in dout. full_n only looks at the RAM.
+// full_n and empty_n come straight from flip-flops: full_n as a compare of the two addresses was the start of
+// most failing paths of the routed ImageNet design (address -> compare -> the producer's write_nb logic -> its
+// BRAM enable, 238 of 488 endpoints at 250 MHz); the register holds the same value, set one cycle ahead.
 // Latency: a word written in cycle t is on dout in cycle t + 2 (MDC's: t + 1). Throughput: one word per cycle.
 // depth must be a power of 2 (as in MDC's fifo_gen).
 
@@ -550,9 +553,10 @@ module fifo_gen #(
 
     reg [A:0] write_addr, read_addr;          // one extra bit tells full from empty [Cummings SNUG 2002]
     reg valid;                                // dout holds a word
+    reg full;                                 // the RAM holds depth words
 
     wire ram_empty = read_addr == write_addr;
-    wire full = read_addr[A-1:0] == write_addr[A-1:0] && read_addr[A] != write_addr[A];
+    wire [A:0] count = write_addr - read_addr; // words in the RAM
     wire pop = read && valid;
     wire fetch = !ram_empty && (!valid || pop); // move the next word from the RAM into dout
     wire push = write && !full;               // a write to a full FIFO is dropped, never overwrites unread data
@@ -581,11 +585,14 @@ module fifo_gen #(
             write_addr <= 0;
             read_addr <= 0;
             valid <= 0;
+            full <= 0;
         end else begin
             if (push) write_addr <= write_addr + 1;
             if (fetch) read_addr <= read_addr + 1;
             if (fetch) valid <= 1;
             else if (pop) valid <= 0;
+            if (push && !fetch) full <= count == depth - 1;   // one more word
+            else if (fetch && !push) full <= 0;              // one less
         end
 endmodule
 """

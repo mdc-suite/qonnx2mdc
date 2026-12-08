@@ -140,7 +140,20 @@ def test_random_traffic():
             assert f"capacity {depth + 1}," in result[0], result
 
 
+def test_full_n_is_a_register():
+    """full_n is a flip-flop, not a compare of the read and write addresses: that compare was the first two
+    logic levels of 238 of the 488 failing paths of the routed ImageNet design at 250 MHz (address -> full_n
+    -> the producer's write_nb logic -> its BRAM enable). test_random_traffic checks that the register holds
+    the right value: a late full drops words, an early one lowers the capacity below depth + 1."""
+    with tempfile.TemporaryDirectory() as d:
+        generate_FIFO_file(d)
+        src = open(os.path.join(d, "fifo_gen.v")).read()
+    assert "reg full;" in src and "assign full_n = !full;" in src, src
+    assert "wire full" not in src and "write_addr[A] != read_addr[A]" not in src and "read_addr[A] != write_addr[A]" not in src, src
+
+
 if __name__ == "__main__":
     test_full_fifo_keeps_its_data()
     test_random_traffic()
+    test_full_n_is_a_register()
     print("PASS")
