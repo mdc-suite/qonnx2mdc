@@ -69,8 +69,10 @@ def raw_rom(name, values, coeff, types, packed=False):
 
 
 # DSP packing of two products (two output channels, one shared activation): the DSP48E2 multiplies the
-# activation (B port, up to 18 bits) by w1 * 2^PACK_SHIFT + w0, formed in its 27-bit pre-adder. Weights of
-# up to 27 - PACK_SHIFT bits fit; each field holds a signed sum below 2^(PACK_SHIFT - 1).
+# activation (B port, up to 18 bits) by w1 * 2^shift + w0, formed in its 27-bit pre-adder. The shift is
+# PACK_SHIFT for weights of up to 4 bits, else 26 - weight bits (18 for 8-bit weights), so that w1 * 2^shift
+# + w0 fits 27 signed bits; each field holds a signed sum below 2^(shift - 1). When the products of a window
+# word do not fit one field, they are summed in chunks (one DSP cascade each), split, and added in fabric.
 PACK_SHIFT = 22
 
 
@@ -83,15 +85,19 @@ def fixed_type(types, name):
 
 
 def can_pack(types, act, coeff, products):
-    """Two products per DSP give the same ACT_mac sums as the fabric pe: each product is exact in ACT_mac
-    (enough fraction bits, so the per-product cast drops nothing), ACT_mac wraps (the sum mod 2^width does
-    not depend on how it is formed), and the sum of `products` products fits in a packed field."""
+    """(shift, chunk) of a pe that packs two products per DSP, or None. The packed pe gives the same ACT_mac
+    sums as the fabric pe: each product is exact in ACT_mac (enough fraction bits, so the per-product cast
+    drops nothing), ACT_mac wraps (the sum mod 2^width does not depend on how it is formed), and the sum of
+    `chunk` products fits in a packed field. chunk is at most `products`; chunk == products is one cascade."""
     sa, wa, fa, _ = fixed_type(types, act)
     sc, wc, fc, _ = fixed_type(types, coeff)
     _, _, fm, wraps = fixed_type(types, "ACT_mac")
-    top = (wa - sa) + (wc - sc)                   # bits of the largest product magnitude
-    return (wraps and fm >= fa + fc and wa + (not sa) <= 18 and sc and wc <= 27 - PACK_SHIFT
-            and top + math.ceil(math.log2(products)) < PACK_SHIFT - 1)
+    if not (wraps and fm >= fa + fc and wa + (not sa) <= 18 and sc and wc <= 24):
+        return None
+    shift = min(PACK_SHIFT, 26 - wc)
+    top = (wa - sa) + (wc - sc)                   # every product magnitude is at most 2^top
+    chunk = ((1 << (shift - 1)) - 1) >> top       # chunk * 2^top < 2^(shift - 1): the low field never overflows
+    return (shift, min(chunk, products)) if chunk else None
 
 
 class ConvWriter(HLSWriter):
@@ -1029,12 +1035,50 @@ void {actor}_{n}(stream<{word}> &{actor}_{n}_r) {{
                  f"pe_{n}.h": header("pe", pe_args)}
         fabric = ("#pragma HLS BIND_OP variable=prod op=mul impl=fabric\n"
                   if int(coeff_bits) <= FABRIC_MAX_WEIGHT_BITS else "")
-        packed = not dw and p % 2 == 0 and can_pack(types, act, coeff, m)
-        if packed:
+        packed = None if dw or p % 2 else can_pack(types, act, coeff, m)
+        if packed and (packed[1] < m or packed[0] != PACK_SHIFT):
             sa, wa, fa, _ = fixed_type(types, act)
             _, wc, fc, _ = fixed_type(types, coeff)
             _, wm, fm, _ = fixed_type(types, "ACT_mac")
-            k, ia = PACK_SHIFT, f"ap_int<{wa}>" if sa else f"ap_uint<{wa}>"
+            (k, c), ia = packed, f"ap_int<{wa}>" if sa else f"ap_uint<{wa}>"
+            channels = f"""		for (int q = 0; q < {p}; q += 2) {{
+#pragma HLS UNROLL
+			// output channels q and q + 1 share a DSP: a * (w1 * 2^{k} + w0) = a * w0 + a * w1 * 2^{k}. The {m}
+			// products of the window word go in chunks of {c}, each summed in one DSP cascade (each field stays
+			// below 2^{k - 1}) and split; the exact chunk sums are added in fabric
+			ap_int<48> s0 = 0, s1 = 0;
+			for (int ch = 0; ch < {m}; ch += {c}) {{
+#pragma HLS UNROLL
+				ap_int<48> pk = 0;
+				for (int i = 0; i < {c}; i++) {{
+#pragma HLS UNROLL
+					if (ch + i < {m}) {{
+						const {ia} a = get_lane<{act}, {kk * s}>(win, ch + i).range();
+						const ap_int<{wc}> w0 = get_lane<{coeff}, {lanes}>(w, q * {kk * s} + ch + i).range();
+						const ap_int<{wc}> w1 = get_lane<{coeff}, {lanes}>(w, (q + 1) * {kk * s} + ch + i).range();
+						pk += a * ap_int<27>((ap_int<27>(w1) << {k}) + w0);   // 27 bits: the multiplier port
+					}}
+				}}
+				// the high field rounded, then the low one: the exact integer sums of the chunk
+				const ap_int<48> hi = (pk + (ap_int<48>(1) << {k - 1})) >> {k};
+				s0 += pk - (hi << {k});
+				s1 += hi;
+			}}
+			// their low ACT_mac bits (fraction {fa} + {fc} -> {fm}) are the wrapping sums of the fabric pe
+			ACT_mac sum[2];
+			sum[0].range() = (s0 << {fm - fa - fc}).range({wm - 1}, 0);
+			sum[1].range() = (s1 << {fm - fa - fc}).range({wm - 1}, 0);
+			for (int j = 0; j < 2; j++) {{
+#pragma HLS UNROLL
+				acc[q + j] = (u == 0 ? (ACT_mac)get_lane<{coeff}, {p}>(b, q + j) : acc[q + j]) + sum[j];
+				set_lane<{out}, {p}>(o, q + j, ({out})acc[q + j]);
+			}}
+		}}"""
+        elif packed:
+            sa, wa, fa, _ = fixed_type(types, act)
+            _, wc, fc, _ = fixed_type(types, coeff)
+            _, wm, fm, _ = fixed_type(types, "ACT_mac")
+            k, ia = packed[0], f"ap_int<{wa}>" if sa else f"ap_uint<{wa}>"
             channels = f"""		for (int q = 0; q < {p}; q += 2) {{
 #pragma HLS UNROLL
 			// output channels q and q + 1 share a DSP: a * (w1 * 2^{k} + w0) = a * w0 + a * w1 * 2^{k}, the {m}
