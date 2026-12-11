@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use qonnx2mdc in your research, please cite it as below."
+title: qonnx2mdc
+repository-code: "https://github.com/mdc-suite/qonnx2mdc"
+license: BSD-3-Clause
+authors:
+  - family-names: Manca
+    given-names: Federico
+  - family-names: Ratto
+    given-names: Francesco
+  - family-names: Palumbo
+    given-names: Francesca
+preferred-citation:
+  type: conference-paper
+  title: "ONNX-to-Hardware Design Flow for Adaptive Neural-Network Inference on FPGAs"
+  authors:
+    - family-names: Manca
+      given-names: Federico
+    - family-names: Ratto
+      given-names: Francesco
+    - family-names: Palumbo
+      given-names: Francesca
+  collection-title: "Embedded Computer Systems: Architectures, Modeling, and Simulation (SAMOS 2024), Part II"
+  publisher:
+    name: Springer
+  pages: "85-96"
+  year: 2025
+  doi: "10.1007/978-3-031-78380-7_7"
