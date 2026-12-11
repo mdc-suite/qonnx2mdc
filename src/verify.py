@@ -2,15 +2,16 @@
 # Licensed under BSD 3-Clause License (see LICENSE)
 """Check a generated design against the QONNX model it came from.
 
-    python verify.py MODEL.onnx OUTPUT_DIR [--images N] [--inputs x.npy] [--tolerance T]
+    python verify.py MODEL.onnx OUTPUT_DIR [--images N] [--inputs x.npy [--labels y.npy]] [--tolerance T]
 
 OUTPUT_DIR is the folder given to qonnx2mdc.py. The whole-network C++ testbench that the backend writes
 (Cpp/Testbench_vitis_hls.cpp: the actors wired as in the XDF, raw bits between them as in the FIFOs) is built
 with make and g++ and run on N inputs, random in [0, 1) or the rows of x.npy (each in the layout of the model
 input). The same inputs go through the QONNX executor on MODEL.onnx. The script prints the largest difference,
 the share of inputs with the same argmax, and the words left on the streams, which must be 0 (a word left over
-would become the start of the next input in hardware). Exit status 1 if a word is left or the difference is
-above the tolerance.
+would become the start of the next input in hardware). Exit status 1 if a word is left or the largest
+difference is above the tolerance, a fraction of the largest |QONNX output| (default 2 %). With --labels (the class of each row of x.npy) it also prints the top-1 accuracy of the
+hardware and of QONNX.
 
 Needs g++, make and the Vitis HLS headers: VITIS_INCLUDE=<Vitis_HLS>/include, or Vitis' settings64.sh
 (XILINX_HLS).
@@ -119,8 +120,10 @@ def main():
     parser.add_argument("output_dir", help="the output folder given to qonnx2mdc.py")
     parser.add_argument("--images", type=int, default=8, help="random inputs to run (default 8)")
     parser.add_argument("--inputs", help=".npy file of model inputs, first axis = image (instead of random ones)")
-    parser.add_argument("--tolerance", type=float, default=0.05,
-                        help="largest accepted |hardware - QONNX| (default 0.05)")
+    parser.add_argument("--labels", help=".npy file of the class of each input (with --inputs): prints top-1 accuracy")
+    parser.add_argument("--tolerance", type=float, default=0.02,
+                        help="largest accepted |hardware - QONNX|, as a fraction of the largest |QONNX output| "
+                             "(default 0.02)")
     args = parser.parse_args()
     if not os.path.isdir(VITIS_INCLUDE):
         sys.exit("Vitis HLS headers not found: set VITIS_INCLUDE=<Vitis_HLS>/include")
@@ -132,9 +135,15 @@ def main():
         inputs = np.random.default_rng(0).uniform(0, 1, [args.images] + shape).astype(np.float32)
     hw, ref, left = verify(args.model, args.output_dir, inputs)
     err = np.abs(hw - ref).max()
+    rel = err / max(np.abs(ref).max(), 1e-9)
     same = np.mean(hw.argmax(axis=1) == ref.argmax(axis=1))
-    print(f"inputs: {len(inputs)}  max |hardware - QONNX|: {err:.5f}  same argmax: {same:.1%}  words left: {left}")
-    sys.exit(0 if left == 0 and err <= args.tolerance else 1)
+    print(f"inputs: {len(inputs)}  max |hardware - QONNX|: {err:.5f} ({rel:.2%} of the output range)  "
+          f"same argmax: {same:.1%}  words left: {left}")
+    if args.labels:
+        labels = np.load(args.labels)
+        print(f"top-1 accuracy: hardware {np.mean(hw.argmax(axis=1) == labels):.1%}, "
+              f"QONNX {np.mean(ref.argmax(axis=1) == labels):.1%}")
+    sys.exit(0 if left == 0 and rel <= args.tolerance else 1)
 
 
 if __name__ == "__main__":
