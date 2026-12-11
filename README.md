@@ -18,14 +18,14 @@ QONNX model ──> frontend ──> backend ──> CAL/ + Cpp/ + HLS/ + TCL + 
                 src/converter.py)   src/writers/)
 ```
 
-1. **Frontend** loads the model and runs graph transformations (`src/transformations/`): removes Squeeze, Reshape, Transpose, Identity and Flatten nodes, folds Add into Conv, folds quantized weights, converts integer quantization to fixed point, turns MatMul into Gemm, and forces 4D shapes. The cleaned model is saved as `new_qonnx_model.onnx` in the output folder.
+1. **Frontend** loads the model and runs graph transformations (`src/transformations/`): removes Squeeze, Reshape, Transpose, Identity and Flatten nodes, turns a ReduceMean over H and W into GlobalAveragePool, folds Add into Conv, folds quantized weights, converts integer quantization to fixed point, turns MatMul into Gemm, and forces 4D shapes. The cleaned model is saved as `new_qonnx_model.onnx` in the output folder.
 2. **Backend** infers the fixed-point precision of each layer (`json.json`) and calls one writer per node (`src/writers/`).
 
 ### Supported layers
 
 | ONNX op | Writer |
 |---|---|
-| `Conv` | `ConvWriter` |
+| `Conv` (also grouped and depthwise) | `ConvWriter` |
 | `Gemm` (and `MatMul`, converted) | `GemmWriter` |
 | `Relu` | `ReluWriter` |
 | `BatchNormalization` | `BatchNormalizationWriter` |
@@ -33,8 +33,14 @@ QONNX model ──> frontend ──> backend ──> CAL/ + Cpp/ + HLS/ + TCL + 
 | `GlobalAveragePool` | `GlobalAveragePoolWriter` |
 | `Sigmoid` | `SigmoidWriter` |
 | `Concat` | `ConcatWriter` |
+| `Add` (residual connections) | `AddWriter` |
 
-`Quant` nodes set layer precision and are not turned into actors. Any other op is skipped with an `Unsupported layer type` message.
+`Quant` nodes set layer precision and are not turned into actors. A model with any other op is refused with an error naming the op.
+
+### Tested models
+
+- Classic CNNs for MNIST (Conv, MaxPool, BatchNormalization, Relu, Gemm, Sigmoid), exported from QKeras and Brevitas.
+- MobileNetV2 (depthwise-separable residual network with Add, GlobalAveragePool and a Gemm classifier), for MNIST (C simulation) and for ImageNet at 224x224 with 4-bit weights and 8-bit activations, generated with `--parallel`: bit exact between the C testbench and the RTL simulation, and run on a ZCU102 board.
 
 ## Installation
 
@@ -48,6 +54,8 @@ conda create -n qonnx2mdc python=3.10.10
 conda activate qonnx2mdc
 pip install -r requirements.txt
 ```
+
+`requirements.txt` holds what the tool and its tests need. The notebooks in `examples/` also need `pip install -r requirements-examples.txt` (TensorFlow, QKeras, Jupyter).
 
 Optional tools:
 
@@ -80,6 +88,21 @@ Output tree:
 
 If `example_output` already exists, a new folder with a timestamp suffix is created.
 
+Options:
+
+| Option | Meaning |
+|---|---|
+| `--parallel` | Generate the parallel design (see below) instead of one value per stream word. |
+| `--target-fps N` | Images per second the design must reach; sets the parallelism of every layer. |
+| `--clock-mhz F` | Clock of the HLS scripts and of the performance report (default 100). |
+| `--part P` | FPGA part of the HLS scripts (default `xck26-sfvc784-2LV-c`, e.g. `xczu9eg-ffvb1156-2-e` for a ZCU102). |
+
+Example, a design for 2000 images/s at 250 MHz on a ZCU102:
+
+```bash
+python qonnx2mdc.py model.onnx out --parallel --target-fps 2000 --clock-mhz 250 --part xczu9eg-ffvb1156-2-e
+```
+
 ### Performance report
 
 The generated network is a dataflow pipeline: it processes one image every `period` cycles, where
@@ -99,13 +122,12 @@ The report has three tables:
 - **folded pes**: for each Conv and Gemm pe, the lanes (a divisor of `Co/group`) with the fewest
   multipliers that keep it within the period. Only a report for now: the generated pes are not
   folded yet.
-- **parallel design**: a planned architecture, not generated yet. Every stream word carries S
-  channels of one pixel (column `S`), the line buffer sends a whole K x K x S window per cycle and
-  replays it `Co/P` times, and each Conv or Gemm pe computes P output channels per cycle (column
-  `lanes`; a depthwise Conv uses P = S). For each node the report picks the (S, P) with the fewest
-  products that keeps it within the period, and adds a width converter actor (`convert_...`) where a
-  producer and its consumer use words of different widths. The per-pixel overhead of the new actors
-  is an estimate until they are written.
+- **parallel design**: the design written with `--parallel`. Every stream word carries S channels of one
+  pixel (column `S`), the line buffer sends a whole K x K x S window per cycle and replays it `Co/P`
+  times, and each Conv or Gemm pe computes P output channels per cycle (column `lanes`; a depthwise
+  Conv uses P = S). For each node the chooser picks the (S, P) with the fewest products that keeps it
+  within the period, and adds a width converter actor (`convert_...`) where a producer and its
+  consumer use words of different widths. Two products share one DSP where the weight and activation widths allow it (8-bit weights included).
 
 The period defaults to the slowest actor with every pe unrolled, so folding keeps the throughput.
 To fold further, give a lower target throughput:
@@ -145,6 +167,14 @@ More notebooks in `examples/`:
 - `inception_net.ipynb`: Inception-style network with `Concat`.
 - `IEEE_ESL/IEEE_ESL_example.ipynb`: how the models in the IEEE ESL paper were obtained (A8-W8, Mixed-2).
 
+## Tests
+
+```bash
+bash tests/run_all.sh
+```
+
+runs every `tests/test_*.py` and prints `pass`, `FAIL` or the number of skipped checks for each file. The C simulation tests need `g++`, `make` and the Vitis HLS headers: set `VITIS_INCLUDE=<Vitis_HLS>/include`, or source Vitis' `settings64.sh`; without them those checks are skipped. `tests/test_example_models.py` generates every model in the folder `QONNX2MDC_MODELS` (default `Mnist_Training/`) in both designs, runs the generated testbench and compares the output with the QONNX executor.
+
 ## Roadmap
 
 Planned layers and fixes are tracked in [FEATURES.md](FEATURES.md).
@@ -157,9 +187,12 @@ src/
 ├── frontend.py         # load + transform model
 ├── converter.py        # transformation pipeline
 ├── backend.py          # precision inference + writer dispatch
-├── perf_model.py       # cycles per actor, slowest actor, lanes per pe
+├── perf_model.py       # cycles per actor, slowest actor, (S, P) chooser
+├── checks.py           # model checks before the backend
 ├── transformations/    # QONNX graph passes
+├── templates/          # C++ headers copied into the output
 └── writers/            # per-layer HLS/CAL writers, XDF, TCL, testbench
+tests/                  # tests (bash tests/run_all.sh)
 examples/               # tutorials and notebooks
 ```
 
