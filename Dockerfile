@@ -17,9 +17,6 @@ RUN rm Python-3.10.10.tgz && rm -r Python-3.10.10/
 RUN ln -s /opt/python3.10.10/bin/python3.10 /usr/bin/python3
 RUN ln -s /opt/python3.10.10/bin/pip3.10 /usr/bin/pip3
 
-# the tool and its tests, plus the packages of the example notebooks
+# the tool and its tests, plus the packages of the QKeras examples
 COPY requirements.txt requirements-examples.txt ./
 RUN pip3 install -r requirements-examples.txt
-
-#In order to be able to run notebok (Jupyter Notebook)
-EXPOSE 8888
