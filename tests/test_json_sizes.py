@@ -1,15 +1,24 @@
 """Every layer's INPUT precision must equal the OUTPUT precision of the layer that feeds it.
 
-Run: cd tests && python -m pytest   (or call the test function directly)
+The json INPUT of a layer is read by the parallel chooser (backend.py: the input bits of a word), so a wrong
+INPUT can change the plan. A Relu used to record the default [32, 16] instead of the type of its producer.
+
+Models: the synthetic residual model of test_parallel_backend (Conv_0 -> Relu_0, so the Relu input is the
+exact Conv accumulator, not the default), and every model in Mnist_Training/ when that folder exists (it is
+not part of the repository).
+
+Run: python tests/test_json_sizes.py
 """
+import glob
 import os
 import shutil
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+sys.path.insert(0, os.path.dirname(__file__))
 
-MODEL = os.path.join(os.path.dirname(__file__), "..", "Mnist_Training", "qonnx_model_1.onnx")
+MODELS = os.path.join(os.path.dirname(__file__), "..", "Mnist_Training")
 
 
 def build_json(model_path):
@@ -50,13 +59,26 @@ def mismatches(model, sizes):
     return bad
 
 
-def test_input_precision_matches_previous_output():
-    model, sizes = build_json(MODEL)
+def test_relu_input_is_its_producer_output():
+    from test_parallel_backend import build_residual
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "m.onnx")
+        build_residual(path)
+        model, sizes = build_json(path)
+    assert sizes["Relu_0"]["INPUT"] == sizes["Conv_0"]["OUTPUT"] != [32, 16], sizes["Relu_0"]
     assert mismatches(model, sizes) == []
 
 
+def test_input_precision_matches_previous_output():
+    paths = sorted(glob.glob(os.path.join(MODELS, "*.onnx")))
+    if not paths:
+        print("SKIP: no models in", MODELS)
+    for path in paths:
+        model, sizes = build_json(path)
+        assert mismatches(model, sizes) == [], (os.path.basename(path), mismatches(model, sizes))
+
+
 if __name__ == "__main__":
-    m, s = build_json(MODEL)
-    for b in mismatches(m, s):
-        print("MISMATCH", b)
+    test_relu_input_is_its_producer_output()
+    test_input_precision_matches_previous_output()
     print("done")

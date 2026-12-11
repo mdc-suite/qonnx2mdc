@@ -479,7 +479,7 @@ def writeJson(onnx_model,path, init, default_precision = [32,16]):
                 output_info[node.name]={
                 "OP_TYPE": node.op_type,
                 "DATATYPE": "ap_fixed",
-                "INPUT": mac_size,
+                "INPUT": prev_layer_size,
                 "OUTPUT": output_size
                 }
 
