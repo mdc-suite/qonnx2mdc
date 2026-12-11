@@ -18,7 +18,10 @@ from transformations.fold_input_quant import FoldInputQuant
 from transformations.reduce_mean_to_gap import ReduceMeanToGAP
 from transformations.flatten_weights_to_hwc import FlattenWeightsToHWC
 
+import re
+
 import onnx
+from qonnx.transformation.general import GiveUniqueNodeNames
 
 class Converter_qonnx(Transformation):
     
@@ -32,6 +35,12 @@ class Converter_qonnx(Transformation):
         
         
         
+        # some exporters (Brevitas) leave intermediate shapes undeclared; the passes below need them
+        model = model.transform(InferShapes())
+        # PyTorch exports name nodes like /block/0/Conv: rename them Conv_0, Conv_1, ... (C identifiers, used as
+        # folder and function names); models whose names are already identifiers keep them
+        if not all(re.fullmatch(r"[A-Za-z_]\w*", n.name) for n in model.graph.node):
+            model = model.transform(GiveUniqueNodeNames())
         model = model.transform(FlattenWeightsToHWC())    # before the Flatten and Reshape are removed
         model = model.transform(ReduceMeanToGAP())
         model = model.transform(RemoveSqueeze())
