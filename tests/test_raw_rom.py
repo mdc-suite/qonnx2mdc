@@ -18,7 +18,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
-from netsim import VITIS_INCLUDE
+from verify import VITIS_INCLUDE
 from writers.ConvWriter import raw_rom
 
 TEMPLATES = os.path.join(os.path.dirname(__file__), "..", "src", "templates")

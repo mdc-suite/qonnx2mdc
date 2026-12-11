@@ -23,7 +23,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from netsim import VITIS_INCLUDE
+from verify import VITIS_INCLUDE
 
 HARNESS = r"""
 #include <hls_stream.h>

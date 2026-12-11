@@ -1,6 +1,6 @@
 """Backend of the parallel design (backend(..., parallel=...), step 3g).
 
-The whole network is simulated with tests/netsim.py (actors wired from the XDF, raw bits between actors,
+The whole network is simulated with src/verify.py (actors wired from the XDF, raw bits between actors,
 two images in a row). The parallel design must print the same output bits as today's design and leave no
 word on any stream, at S = 1 and P = 1 everywhere, at the (S, P) of the chooser for a high frame rate,
 and at hand-picked mixed widths, where width converters are needed. Also checked: the (S, P) in the json,
@@ -27,7 +27,7 @@ from onnx import helper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
-from netsim import VITIS_INCLUDE, simulate
+from verify import VITIS_INCLUDE, simulate
 from test_exact_add_concat_gemm import quant, save
 
 

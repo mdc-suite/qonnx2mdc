@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_exact_add_concat_gemm import quant, save
 
-from netsim import VITIS_INCLUDE
+from verify import VITIS_INCLUDE
 ACTORS = ["BatchNormalization_0", "Relu_0", "Add_0", "Concat_0", "GlobalAveragePool_0"]
 
 

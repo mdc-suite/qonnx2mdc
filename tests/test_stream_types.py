@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import test_flatten_last
 import test_quant_after_bn_add
 
-from netsim import VITIS_INCLUDE
+from verify import VITIS_INCLUDE
 
 
 def split_args(text):
