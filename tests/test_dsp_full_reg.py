@@ -1,7 +1,7 @@
 """Every HLS solution of the generated TCL is synthesized with -enable_dsp_full_reg=1.
 
 With full DSP registers each DSP uses its input, multiplier and output registers, so Vivado does not chain
-DSPs through their unregistered ports. Without them the MobileNetV2 ImageNet design at 5 ns had a path of
+DSPs through their unregistered ports. Without them a 224x224 depthwise-separable design at 5 ns had a path of
 15 logic levels through the DSPs of one pe and missed timing by 0.67 ns; with them it met timing (+0.33 ns).
 
 Model: the residual model of test_parallel_backend, today's design and a parallel design.

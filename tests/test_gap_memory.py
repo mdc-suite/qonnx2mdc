@@ -1,6 +1,6 @@
 """GlobalAveragePool keeps its channel sums in memory, not in registers.
 
-Fully partitioned, the 1280 sums of the MobileNetV2 ImageNet GlobalAveragePool took 45 k LUT and 20 k FF
+Fully partitioned, the 1280 sums of a 224x224 design's GlobalAveragePool took 45 k LUT and 20 k FF
 in HLS (15 k LUT after Vivado). In memory they take 539 LUT, 123 FF and 2 BRAM18 at the same latency.
 Each sum is read and written again C/S loop iterations later: the source gives HLS that distance, so the
 loop keeps II = 1 and a short distance (few channels) still schedules correctly. Bit-exactness at S = 1,

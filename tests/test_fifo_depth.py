@@ -2,7 +2,7 @@
 perf_model.skip_fifo_depths, every other connection gets XDFWriter.FIFO_DEPTH (32) instead of MDC's default of 64.
 
 MDC builds every FIFO as distributed RAM: a 64-deep FIFO costs twice the LUTs of a 32-deep one, and on the
-MobileNetV2 ImageNet design the FIFOs took 116 k LUT. The network output has no FIFO and no bufferSize.
+224x224 depthwise-separable design the FIFOs took 116 k LUT. The network output has no FIFO and no bufferSize.
 
 Model: the residual model of test_parallel_backend (Conv, Relu, depthwise Conv, 1x1 Conv, Add, Concat,
 GlobalAveragePool, Gemm), today's design and a parallel design with width converters.

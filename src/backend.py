@@ -208,7 +208,7 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
     words = None
     if parallel is not None:
         # network input: words of the S values its consumers read (one pixel of the first Conv), so the input
-        # port does not limit the rate (one 8-bit value per cycle was 150 528 cycles per ImageNet image, more
+        # port does not limit the rate (one 8-bit value per cycle was 150 528 cycles per 224x224 image, more
         # than the 109 760 of the slowest actor); network output: one value per word
         s_in = takes_input[0] if len(set(takes_input)) == 1 else 1
         produced[""] = (s_in, json_file[str(init.net_input)]["INPUT"][0],
@@ -529,7 +529,7 @@ def generate_FIFO_file(path):
 //
 // Capacity: depth words in the RAM plus one in dout. full_n only looks at the RAM.
 // full_n and empty_n come straight from flip-flops: full_n as a compare of the two addresses was the start of
-// most failing paths of the routed ImageNet design (address -> compare -> the producer's write_nb logic -> its
+// most failing paths of the routed 224x224 test design (address -> compare -> the producer's write_nb logic -> its
 // BRAM enable, 238 of 488 endpoints at 250 MHz); the register holds the same value, set one cycle ahead.
 // Latency: a word written in cycle t is on dout in cycle t + 2 (MDC's: t + 1). Throughput: one word per cycle.
 // depth must be a power of 2 (as in MDC's fifo_gen).

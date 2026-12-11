@@ -3,7 +3,7 @@
 Counts on a small Conv -> Relu -> MaxPool model, checked by hand from the loop trip counts,
 with the pe fully unrolled and folded; the lanes chosen for a period; and every actor of the
 generated XDF has a row.
-The model was checked against csynth reports and Verilog cosims of a MobileNetV2 (see perf_model.py).
+The model was checked against csynth reports and Verilog cosims of a depthwise-separable network (see perf_model.py).
 
 Run: python tests/test_perf_model.py
 """

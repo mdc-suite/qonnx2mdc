@@ -1,6 +1,6 @@
 """A classifier ending with GlobalAveragePool -> 1x1 Conv -> Flatten must generate.
 
-MobileNetV2-style heads end with a Flatten. RemoveFlatten deletes it and gives its
+Classifier heads often end with a Flatten. RemoveFlatten deletes it and gives its
 output name to the Conv, which must keep the 4D shape [1, C, 1, 1]: the Conv writer
 reads (channels, height, width) from it. Brevitas also puts a Quant after the
 average pool: it sets the pool output precision, and the Conv must be connected to

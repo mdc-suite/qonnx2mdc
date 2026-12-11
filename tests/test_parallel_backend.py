@@ -154,7 +154,7 @@ def test_residual_model():
         assert "line_buffer_Conv_2" not in open(os.path.join(dirs["mixed"], "Cpp", "TCL_file.tcl")).read()
         assert re.search(r'dst="Add_0"[^>]*>\s*<Attribute kind="Value" name="bufferSize"', xdf)
         # the network input carries the S = 2 values Conv_0 reads per word, without a width converter: one value
-        # per word made the input port the slowest stage of the ImageNet design (150 528 cycles per image)
+        # per word made the input port the slowest stage of the 224x224 test design (150 528 cycles per image)
         port = lambda x: int(re.search(r'<Port kind="Input".*?value="(\d+)"', x, re.S).group(1))
         today = open(os.path.join(tmp, "today", "example_output", "CAL", "XDF_file.xdf")).read()
         assert port(xdf) == 2 * port(today), (port(xdf), port(today))

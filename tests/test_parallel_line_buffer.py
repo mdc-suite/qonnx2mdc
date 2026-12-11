@@ -169,7 +169,7 @@ def test_parallel_line_buffer():
 def test_one_read_per_memory():
     """The window reads every row slot and bank of the buffer at the unrolled loop indexes, so each memory has
     one read per cycle. A row or bank picked by a counter gives each memory K_h or K_w reads per cycle, and HLS
-    then keeps K copies of it (RAM_1WNR): 54 BRAM18 instead of 18 for an ImageNet 3x3 line buffer."""
+    then keeps K copies of it (RAM_1WNR): 54 BRAM18 instead of 18 for a 3x3 line buffer of a 224x224 design."""
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 1, 1))
         d = os.path.join(out, "Cpp", "Conv_0")
@@ -230,7 +230,7 @@ def test_reads_while_sending():
 def test_stride_two_reads_ahead():
     """Stride 2: the ring holds K_h + 2 rows, so both new rows of the next window row are read while this one
     is sent, and one image takes about max(input words, window words) iterations. With K_h + 1 rows the
-    second row was read while nothing was sent: on the board, 140 k cycles per ImageNet image instead of
+    second row was read while nothing was sent: on the board, 140 k cycles per 224x224 image instead of
     110 k (the stride-2 depthwise Conv_4 and Conv_10 starved the stages after them).
     Case: 6x8x8, 3x3, pad 1, stride 2, S = 2, each window word sent 6 times: 300 reads, 288 window words."""
     if not os.path.isdir(VITIS_INCLUDE):
@@ -246,7 +246,7 @@ def test_stride_two_reads_ahead():
 
 def test_wrap_in_one_step():
     """The window's first bank and row slot wrap with one select chosen from the old value, not with an add
-    followed by two compare-subtract steps: that chain was the critical path of every ImageNet line buffer
+    followed by two compare-subtract steps: that chain was the critical path of every line buffer of the 224x224 design
     (4.36 ns at a 3.3 ns HLS target; 3.50 ns after the change)."""
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
@@ -259,7 +259,7 @@ def test_wrap_in_one_step():
 
 def test_narrow_counters():
     """Position counters are ap_uint as wide as their largest value, not int: as 32-bit int the compare of
-    the window row th with the input row hin was a 6-CARRY8 chain, the critical path of the routed ImageNet
+    the window row th with the input row hin was a 6-CARRY8 chain, the critical path of the routed 224x224
     design (4.3 ns at a 4 ns target). Case: 6x8x8, 3x3, pad 1, stride 2: padded 10x10, 2 channel words."""
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
@@ -275,7 +275,7 @@ def test_bank_flags_are_registers():
     """cbank is an ap_uint and the bank address select reads one flag register per bank (lo[b] = b < cbank,
     set when cbank moves), and the window bank mux one bank register per column (bsel[j] = (cbank + j) % K_w),
     not a compare of cbank: as a 32-bit int compare in front of the LUTRAM address it
-    was the routed critical path of the ImageNet design (line_buffer_Conv_43, 15 logic levels, WNS -0.910 ns
+    was the routed critical path of the 224x224 design (line_buffer_Conv_43, 15 logic levels, WNS -0.910 ns
     at 4 ns). The C simulation in test_parallel_line_buffer checks the values; this checks the source."""
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
@@ -293,7 +293,7 @@ def test_bank_flags_are_registers():
 def test_read_checks_are_registers():
     """The read side decides from registers: padding flags prow and pcol (set when hin and win move) and
     thr = th + stride_h (moved with th). Computed from hin, win and th, the range check (a subtract and a compare,
-    as HLS builds hin < 1 || hin >= 113) was the HLS critical path of the ImageNet line buffers, 3.9 ns at a
+    as HLS builds hin < 1 || hin >= 113) was the HLS critical path of the 224x224 line buffers, 3.9 ns at a
     3.3 ns target. test_parallel_line_buffer checks the values in C simulation, padded and unpadded."""
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))
@@ -306,7 +306,7 @@ def test_read_checks_are_registers():
 
 def test_send_does_not_block_reads():
     """The window word is sent with write_nb: while the next stage holds it back, the loop keeps reading input
-    (up to stride_h rows ahead). With a blocking write the whole loop stopped, reads too, and the ImageNet
+    (up to stride_h rows ahead). With a blocking write the whole loop stopped, reads too, and the 224x224
     design ran at 140 k cycles per image instead of 110 k (RTL simulation and board: the stride-2 Conv_4 held
     back by the width converter after its pe). C simulation streams are never full, so this checks the source;
     the RTL simulation of the network is the behaviour check."""
@@ -328,7 +328,7 @@ def test_read_address_is_a_register():
     """Each bank is read at a register, ra[b]. The address of the next word, ran[b], comes from counters that run
     one word ahead, and a send only moves ra to ran. When the send's success chose the channel word c and the
     address add of the next load, the write handshake to the BRAM address took 7 to 10 logic levels: the 32
-    failing endpoints of the routed ImageNet design (WNS -0.241 ns at 4 ns), closed only by post-route phys_opt.
+    failing endpoints of the routed 224x224 design (WNS -0.241 ns at 4 ns), closed only by post-route phys_opt.
     test_parallel_line_buffer checks the window values in C simulation; this checks the source."""
     with tempfile.TemporaryDirectory() as tmp:
         writer, out = generate(tmp, (6, 8, 3, 1, 2, 1))

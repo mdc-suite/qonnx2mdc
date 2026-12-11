@@ -1,7 +1,7 @@
 """raw_rom stores ROM values as raw integers that give the same fixed-point value as the C++ literal did.
 
 The weight and bias ROMs of the parallel Conv and Gemm were written as ap_fixed literals; on the 1.28 M
-coefficients of an ImageNet classifier g++ ran out of memory. raw_rom writes the raw bits instead (rounded half
+coefficients of a 1000-class classifier g++ ran out of memory. raw_rom writes the raw bits instead (rounded half
 to even, saturated, as the AP_RND_CONV, AP_SAT cast does) and the actor rebuilds the value with from_raw.
 Checked with g++ for signed and unsigned types, negative and positive integer bits: values on the grid,
 ties between two steps, and values out of range, each against the cast of the same literal.

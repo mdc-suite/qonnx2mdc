@@ -7,7 +7,7 @@ value per cycle) on two images, with 4-bit weights that often saturate at -8 and
 down to -128. An odd P and a depthwise Conv keep one product per multiplier. With 8-bit weights the
 shift is 18 and the products of a window word are summed in chunks of 7 (one DSP cascade each, split, added
 in fabric): test_packed_pe_8bit checks those outputs against the chain with weights at -128 and 127.
-On the MobileNetV2 ImageNet pe_Conv_3 (128 products per cycle) HLS estimates 3950 LUT and 64 DSP instead
+On pe_Conv_3 of a 224x224 depthwise-separable design (128 products per cycle) HLS estimates 3950 LUT and 64 DSP instead
 of 11732 LUT and 0 DSP, at the same latency.
 
 Run: python tests/test_packed_pe.py

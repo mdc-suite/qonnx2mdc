@@ -1,6 +1,6 @@
 """ReduceMean over the spatial axes with keepdims = 1 becomes GlobalAveragePool (ReduceMeanToGAP).
 
-Brevitas exports the global average pool of MobileNetV2 as ReduceMean (axes as an input from opset 18).
+Brevitas exports the global average pool of a CNN as ReduceMean (axes as an input from opset 18).
 Checked: axes as attribute (opset 13) and as input (opset 18) are both replaced and the output is unchanged;
 a ReduceMean over the channel axis, or with keepdims = 0, is left alone.
 

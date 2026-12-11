@@ -1,6 +1,6 @@
 """A Conv whose output a removed Reshape made 2D gets its 4D shape back (Set4D).
 
-Brevitas exports the classifier of MobileNetV2 as a 1x1 Conv followed by a Reshape to [1, classes]. RemoveReshape
+Brevitas exports the classifier of a CNN as a 1x1 Conv followed by a Reshape to [1, classes]. RemoveReshape
 gives the Conv the [1, classes] output, and the Conv writer needs (N, C, H, W). Checked: 1x1 Conv on 1x1
 spatial (classifier), 3x3 stride 2 with padding; a Conv that already has a 4D output keeps it.
 

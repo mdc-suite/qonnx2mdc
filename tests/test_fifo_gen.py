@@ -142,7 +142,7 @@ def test_random_traffic():
 
 def test_full_n_is_a_register():
     """full_n is a flip-flop, not a compare of the read and write addresses: that compare was the first two
-    logic levels of 238 of the 488 failing paths of the routed ImageNet design at 250 MHz (address -> full_n
+    logic levels of 238 of the 488 failing paths of the routed 224x224 test design at 250 MHz (address -> full_n
     -> the producer's write_nb logic -> its BRAM enable). test_random_traffic checks that the register holds
     the right value: a late full drops words, an early one lowers the capacity below depth + 1."""
     with tempfile.TemporaryDirectory() as d:

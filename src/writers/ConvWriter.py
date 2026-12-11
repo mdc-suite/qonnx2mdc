@@ -39,7 +39,7 @@ def raw_rom(name, values, coeff, types, packed=False):
     """C declaration of a ROM of `values` in the fixed-point type `coeff` (its typedef is in `types`), stored
     as the raw bits in plain integers, rounded half to even and saturated as the AP_RND_CONV, AP_SAT cast of a
     literal does; the actor reads a value with from_raw<coeff>(...) (stream_width_convert.h). An initializer
-    of ap_fixed literals made g++ run out of memory on the 1.28 M coefficients of an ImageNet classifier.
+    of ap_fixed literals made g++ run out of memory on the 1.28 M coefficients of a 1000-class classifier.
     packed: each row is instead the bytes of its whole word, lanes of `bits` bits side by side, lane 0 in the
     low bits; the actor copies byte j to bits 8j..8j+7 of the word."""
     m = re.search(r"typedef\s+ap_(u?)fixed<\s*(\d+)\s*,\s*(-?\d+)\s*,\s*AP_RND_CONV\s*,\s*AP_SAT\s*>\s*" + coeff + r"\s*;",
@@ -50,7 +50,7 @@ def raw_rom(name, values, coeff, types, packed=False):
     raw = np.clip(np.round(np.asarray(values, dtype=np.float64) * 2.0 ** (bits - integer)), lo, hi).astype(np.int64)
     if packed:
         # each row as the bits of its word (lane 0 in the low bits), in bytes: a ROM of 4-bit weights in chars
-        # kept 8 bits per weight (HLS does not trim them), 1622 BRAM18 in the ImageNet design instead of ~1200
+        # kept 8 bits per weight (HLS does not trim them), 1622 BRAM18 in the 224x224 test design instead of ~1200
         nbytes = (raw.shape[1] * bits + 7) // 8
         rows = []
         for r in raw:
@@ -688,7 +688,7 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         word, window = f"WORD{s}_{act}", f"WINDOW_{n}"
         lb = "line_buffer_" + n.replace("MaxPool", "mp")         # the line buffer actor of a MaxPool is line_buffer_mp_N
         # counters as narrow as their largest value: as int, every compare of two positions was a 32-bit carry
-        # chain, and th -> hin compare -> cw was the critical path (14 logic levels) of the routed ImageNet design
+        # chain, and th -> hin compare -> cw was the critical path (14 logic levels) of the routed 224x224 test design
         ih, iw = self.model.get_tensor_shape(self.node.input[0])[2:]
         oh, ow = self.model.get_tensor_shape(self.node.output[0])[2:]
         hp, wp = ih + 2 * self.padding[0], iw + 2 * self.padding[1]
@@ -698,7 +698,7 @@ void rotate_AAA(ACT_mac* out_val, ITER step){
         # ring of K_h + stride_h row slots: the reads run up to stride_h rows past the window, all the rows the next
         # window row needs. With one spare slot, a stride-2 line buffer read its second new row while sending
         # nothing, and the burst of window words starved the next stage: 140 k instead of 110 k cycles per
-        # ImageNet image on the board (Conv_4 and Conv_10 in the RTL simulation)
+        # 224x224 image on the board (Conv_4 and Conv_10 in the RTL simulation)
         rows = kh + sh
         # c, k_n, wout_n, cbank_n, caddr and caddr1 run one window word ahead and give ran[b], the read address of
         # each bank for the next word; this moves them one word on. The cases are chosen by the flags cl, kl, wl
@@ -858,7 +858,7 @@ void {lb}(stream<{word}> &input_0, stream<{window}> &output_0) {{
 			}}
 			// non-blocking: while the next stage holds the window words back, the reads go on (up to stride_h rows
 			// ahead); a blocking write stopped the whole loop, reads too: 140 k instead of 110 k cycles per
-			// ImageNet image on the board, the stride-2 Conv_4 held back by the width converter after its pe
+			// 224x224 image on the board, the stride-2 Conv_4 held back by the width converter after its pe
 			if (output_0.write_nb(wd)) {{
 				sent++;
 				if (k < {replays} * CW - 1) k++;

@@ -26,7 +26,7 @@ Co/group (fully unrolled). With folding (P lanes, P divides Co/group) each windo
 (Co/group) / P times, and the pe and weight cycles grow by that factor. `mults` is the number of
 multipliers HLS builds: lanes, or reads x lanes when it unrolls the window (see above).
 
-Checked on the csynth reports of a MobileNetV2 (MNIST, current templates): the 17 pes within 0.7 %
+Checked on the csynth reports of a depthwise-separable residual network (MNIST, current templates): the 17 pes within 0.7 %
 (PE_PIXEL_OVERHEAD more cycles per output pixel), the other actors within a few cycles; the unrolled
 window was confirmed on four small pes (reads/writes 27/32, 36/32, 40/20, 48/20). The line buffers
 have no csynth latency (while loop); their overheads come from Verilog cosim of six line buffers
