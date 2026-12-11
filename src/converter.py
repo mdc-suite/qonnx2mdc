@@ -16,6 +16,7 @@ from qonnx.transformation.infer_shapes import InferShapes
 from transformations.set_4d_shape import Set4D
 from transformations.fold_input_quant import FoldInputQuant
 from transformations.reduce_mean_to_gap import ReduceMeanToGAP
+from transformations.flatten_weights_to_hwc import FlattenWeightsToHWC
 
 import onnx
 
@@ -31,6 +32,7 @@ class Converter_qonnx(Transformation):
         
         
         
+        model = model.transform(FlattenWeightsToHWC())    # before the Flatten and Reshape are removed
         model = model.transform(ReduceMeanToGAP())
         model = model.transform(RemoveSqueeze())
         model = model.transform(RemoveReshape())
