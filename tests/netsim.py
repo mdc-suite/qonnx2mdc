@@ -13,7 +13,10 @@ import subprocess
 
 import numpy as np
 
-VITIS_INCLUDE = os.environ.get("VITIS_INCLUDE", "/home/fede/PhD/Vitis_HLS/2022.2/include")
+# Vitis HLS headers (ap_fixed.h, hls_stream.h): $VITIS_INCLUDE, else $XILINX_HLS/include (set by Vitis'
+# settings64.sh). Tests that need them print SKIP when the folder is not found.
+VITIS_INCLUDE = os.environ.get("VITIS_INCLUDE") or (
+    os.path.join(os.environ["XILINX_HLS"], "include") if os.environ.get("XILINX_HLS") else "")
 
 
 def simulate(example_output, values, images, build):

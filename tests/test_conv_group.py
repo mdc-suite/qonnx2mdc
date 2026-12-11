@@ -9,7 +9,7 @@ The model ends with a MaxPool only because a Conv or Relu as last node crashes t
 tool today (separate bugs). The harness stops after the two Convs.
 
 Run: python tests/test_conv_group.py   (or python -m pytest tests/)
-Needs: g++ and the Vitis HLS include folder (VITIS_INCLUDE, default below).
+Needs: g++ and the Vitis HLS include folder (VITIS_INCLUDE).
 """
 import os
 import subprocess
@@ -23,7 +23,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-VITIS_INCLUDE = os.environ.get("VITIS_INCLUDE", "/home/fede/PhD/Vitis_HLS/2022.2/include")
+from netsim import VITIS_INCLUDE
 TOLERANCE = 1e-2   # ap_fixed<32,16> rounding over a 3x3 window
 
 

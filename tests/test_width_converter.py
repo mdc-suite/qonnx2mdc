@@ -16,7 +16,7 @@ import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from writers.WidthConverterWriter import WidthConverterWriter
 
-VITIS_INCLUDE = os.environ.get("VITIS_INCLUDE", "/home/fede/PhD/Vitis_HLS/2022.2/include")
+from netsim import VITIS_INCLUDE
 ELEM = "ap_fixed< 9, 4, AP_RND_CONV, AP_SAT>"
 TOTAL = 48
 

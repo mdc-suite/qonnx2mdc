@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_exact_add_concat_gemm import quant, save
 
-VITIS_INCLUDE = os.environ.get("VITIS_INCLUDE", "/home/fede/PhD/Vitis_HLS/2022.2/include")
+from netsim import VITIS_INCLUDE
 
 
 def build(path, ci, co, h, k, pad, stride, group):

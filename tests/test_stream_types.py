@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import test_flatten_last
 import test_quant_after_bn_add
 
-VITIS_INCLUDE = os.environ.get("VITIS_INCLUDE", "/home/fede/PhD/Vitis_HLS/2022.2/include")
+from netsim import VITIS_INCLUDE
 
 
 def split_args(text):
@@ -41,6 +41,9 @@ def check_model(build_model, **kwargs):
     from backend import backend
     from frontend import frontend
 
+    if not os.path.isdir(VITIS_INCLUDE):
+        print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
+        return
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
         build_model(model_path, **kwargs)
