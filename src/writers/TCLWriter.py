@@ -12,13 +12,18 @@ import shutil
 
 # METHODS FOR GENERATING TCL FILE
 
+# FPGA part of the HLS synthesis scripts (--part); the default is the Kria KV260 device
+PART = "xck26-sfvc784-2LV-c"
+
+
 class TCLWriter():
 
-    def __init__(self, writer_node_list, path, clock_mhz=100):
+    def __init__(self, writer_node_list, path, clock_mhz=100, part=PART):
 
         self.node_list = writer_node_list
         self.path = path
         self.clock_mhz = clock_mhz
+        self.part = part
         
 
         # recover data from reader node
@@ -270,8 +275,7 @@ class TCLWriter():
 
         set_part {"""
 
-            board_part = \
-        "xck26-sfvc784-2LV-c"
+            board_part = self.part
 
             solution_settings_template2 = \
                 """}

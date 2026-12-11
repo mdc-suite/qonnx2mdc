@@ -19,6 +19,7 @@ def test_help():
     r = subprocess.run([sys.executable, CLI, "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "usage:" in r.stdout, r.stderr[-500:]
     assert "--target-fps" in r.stdout and "--clock-mhz" in r.stdout and "--parallel" in r.stdout
+    assert "--part" in r.stdout
 
 
 def test_parallel_flag():
@@ -38,6 +39,23 @@ def test_parallel_flag():
         assert "pe_Conv_1" in open(os.path.join(tmp, "out", "example_output", "perf_report.txt")).read()
 
 
+def test_part_flag():
+    """--part sets the part of every HLS synthesis script; without it the default part stays."""
+    import tempfile
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_parallel_backend import build_pool
+    with tempfile.TemporaryDirectory() as tmp:
+        model = os.path.join(tmp, "m.onnx")
+        build_pool(model)
+        for args, part in [(["--part", "xczu9eg-ffvb1156-2-e"], "xczu9eg-ffvb1156-2-e"), ([], "xck26-sfvc784-2LV-c")]:
+            out = os.path.join(tmp, "out" + str(len(args)))
+            r = subprocess.run([sys.executable, CLI, model, out] + args, capture_output=True, text=True,
+                               cwd=os.path.join(os.path.dirname(__file__), "..", "src"))
+            assert r.returncode == 0, r.stderr[-1000:]
+            tcl = open(os.path.join(out, "example_output", "Cpp", "TCL_file.tcl")).read()
+            assert tcl.count("set_part {" + part + "}") == tcl.count("set_part") > 0, part
+
+
 def test_no_tensorflow_needed():
     src = os.path.join(os.path.dirname(__file__), "..", "src")
     code = "import sys; sys.modules['tensorflow'] = None; import frontend, backend"
@@ -48,5 +66,6 @@ def test_no_tensorflow_needed():
 if __name__ == "__main__":
     test_help()
     test_parallel_flag()
+    test_part_flag()
     test_no_tensorflow_needed()
     print("PASS")

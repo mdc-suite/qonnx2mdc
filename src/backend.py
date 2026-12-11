@@ -13,7 +13,7 @@ from writers.Initializer import Initializer
 
 from writers import mapping        # ONNX op type -> layer writer class
 from writers.XDFWriter import XDFWriter
-from writers.TCLWriter import TCLWriter
+from writers.TCLWriter import PART, TCLWriter
 from writers.TestBenchCppWriter import TestBenchCppWriter
 from perf_model import (CLOCK_MHZ, actor_cycles, choose_lanes, choose_parallel, parallel_cycles, report,
                         skip_fifo_depths, skip_fifo_words)
@@ -21,7 +21,7 @@ from perf_model import (CLOCK_MHZ, actor_cycles, choose_lanes, choose_parallel, 
 
 
 def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock_mhz = CLOCK_MHZ, simd = None,
-            parallel = None):
+            parallel = None, part = PART):
     """`parallel`: None writes today's actors (one value per stream word); True writes the parallel design
     (IMPROVEMENTS.md, step 3) with the (S, P) of choose_parallel for the period; a dict {node name: (S, P)}
     writes it with those widths ((1, 1) for a node not in it)."""
@@ -123,7 +123,7 @@ def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock
         json_data = json.load(json_file)
 
 
-    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path, clock_mhz, simd, parallel)
+    write_cpp_equivalent(qonnx_model, init, json_data, path_cal, path_cpp, output_path, clock_mhz, simd, parallel, part)
 
     # The lanes chosen for the period are a report only: the folded pes are not generated.
     unrolled = report(unrolled_rows, clock_mhz)
@@ -144,7 +144,7 @@ def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock
 
 
 def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output_path, clock_mhz=CLOCK_MHZ,
-                         simd=None, parallel=None):
+                         simd=None, parallel=None, part=PART):
     """`simd`: {node name: S values per stream word} for the element-wise actors written with S > 1 (default 1).
     `parallel`: {node name: (S, P)}, every layer written for the parallel design (see `backend`)."""
     # Load the ONNX model
@@ -224,7 +224,7 @@ def write_cpp_equivalent(onnx_model, init, json_file, path_cal, path_cpp, output
         converter.write_CAL(path_cal)
         converter.write_HLS(os.path.join(path_cpp, converter.name))
 
-    TCLWriter_ = TCLWriter(writer_list + XDFWriter_.converters, output_path, clock_mhz)
+    TCLWriter_ = TCLWriter(writer_list + XDFWriter_.converters, output_path, clock_mhz, part)
 
     with open(types_file, "a") as new_file:
                 new_file.write(tmp_end)
