@@ -543,6 +543,22 @@ Loop_scrittura:for(pout=0; pout < out_s_d_BBB ; pout++){
 			}
 		}
 	}
+	// read the input the last window does not use (rows and columns past the last stride step), so no
+	// word is left on the stream for the next image
+Loop_drain:while(hin < in_s_h_BBB+2*pad_h_BBB){
+		if((hin>=pad_h_BBB) && (hin<=pad_h_BBB+in_s_h_BBB-1) && (win>=pad_w_BBB) && (win<=pad_w_BBB+in_s_w_BBB-1)){
+			for(pin = 0; pin < in_s_d_BBB; pin++){
+#pragma HLS PIPELINE
+				input_0.read(in_val);
+			}
+		}
+		if(win < in_s_w_BBB-1+2*pad_w_BBB){
+			win++;
+		} else {
+			win = 0;
+			hin++;
+		}
+	}
 }	
 """
 
