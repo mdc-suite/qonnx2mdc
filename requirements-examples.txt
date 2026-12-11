@@ -1,9 +1,7 @@
-# the notebooks in examples/ (training and export of the MNIST models), on top of requirements.txt
+# the QKeras examples in examples/ (training and export), on top of requirements.txt;
+# the Brevitas example needs PyTorch, torchvision and Brevitas instead
 -r requirements.txt
 tensorflow==2.13.0
 keras==2.13.1
 qkeras==0.9.0
-tensorflow-datasets==4.9.7
 tf2onnx==1.16.1
-matplotlib==3.10.0
-notebook==7.4.7

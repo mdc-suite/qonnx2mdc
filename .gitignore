@@ -168,3 +168,7 @@ cython_debug/
 *.h5
 *.onnx
 /Mnist_Training
+# outputs of the examples
+examples/*/out*/
+examples/*/data/
+examples/*/*.npy
