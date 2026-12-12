@@ -56,6 +56,22 @@ def test_part_flag():
             assert tcl.count("set_part {" + part + "}") == tcl.count("set_part") > 0, part
 
 
+
+def test_relative_output_folder():
+    """An output folder given relative to the working folder. The writers used to join it onto their actor
+    folder (out/example_output/Cpp/Conv_0/out/...) and the run failed."""
+    import tempfile
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_parallel_backend import build_pool
+    with tempfile.TemporaryDirectory() as tmp:
+        build_pool(os.path.join(tmp, "m.onnx"))
+        r = subprocess.run([sys.executable, os.path.abspath(CLI), "m.onnx", "out"], capture_output=True, text=True,
+                           cwd=tmp)
+        assert r.returncode == 0, r.stderr[-1000:]
+        assert os.path.isfile(os.path.join(tmp, "out", "example_output", "Cpp", "my_sizes.h"))
+        assert not os.path.exists(os.path.join(tmp, "out", "example_output", "Cpp", "Conv_1", "out"))
+
+
 def test_no_tensorflow_needed():
     src = os.path.join(os.path.dirname(__file__), "..", "src")
     code = "import sys; sys.modules['tensorflow'] = None; import frontend, backend"
@@ -65,6 +81,7 @@ def test_no_tensorflow_needed():
 
 if __name__ == "__main__":
     test_help()
+    test_relative_output_folder()
     test_parallel_flag()
     test_part_flag()
     test_no_tensorflow_needed()

@@ -27,6 +27,8 @@ def backend(path_output = "None", model_qonnx = "None", target_fps = None, clock
     writes it with those widths ((1, 1) for a node not in it)."""
 
     if path_output:
+        # the writers join file paths onto their actor folder: a relative output folder would be prefixed twice
+        path_output = os.path.abspath(path_output)
         # Specify the output path
         outputs_folder = "/example_output"
         output_path = path_output + outputs_folder
