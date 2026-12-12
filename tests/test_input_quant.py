@@ -44,8 +44,8 @@ def build_model(path):
 
 
 def test_input_quant_is_folded_into_input_type():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")

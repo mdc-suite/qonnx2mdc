@@ -58,8 +58,8 @@ def xdf_sources(out):
 
 
 def test_flatten_as_last_node_keeps_4d_conv_output():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -76,8 +76,8 @@ def test_flatten_as_last_node_keeps_4d_conv_output():
 
 
 def test_quant_after_global_average_pool():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")

@@ -20,8 +20,8 @@ from test_exact_add_concat_gemm import quant, save
 
 
 def test_conv_feeds_line_buffer():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     rng = np.random.default_rng(0)
     conv = lambda x, w, b, y, name: helper.make_node("Conv", [x, w, b], [y], name=name, kernel_shape=[3, 3],
                                                     pads=[1] * 4, strides=[1, 1], group=1, dilations=[1, 1])

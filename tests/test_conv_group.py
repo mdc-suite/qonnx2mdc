@@ -23,7 +23,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from verify import VITIS_INCLUDE
+from qonnx2mdc.verify import VITIS_INCLUDE
 TOLERANCE = 1e-2   # ap_fixed<32,16> rounding over a 3x3 window
 
 
@@ -129,8 +129,8 @@ def test_grouped_conv_matches_onnx_runtime():
     if not os.path.isdir(VITIS_INCLUDE):
         print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
         return
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -160,8 +160,8 @@ def read_define(path, name):
 
 def test_grouped_conv_streams_only_group_weights():
     """Each weight item carries only the Co/group weights of one group, with no zero padding."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     # layer, ONNX weight shape [Co, Ci/group, kh, kw], group
     layers = [("Conv_0", "c0", (4, 2, 3, 3), 2), ("Conv_1", "c1", (4, 1, 3, 3), 4)]

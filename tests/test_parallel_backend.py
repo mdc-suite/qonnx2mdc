@@ -1,6 +1,6 @@
 """Backend of the parallel design (backend(..., parallel=...), step 3g).
 
-The whole network is simulated with src/verify.py (actors wired from the XDF, raw bits between actors,
+The whole network is simulated with qonnx2mdc.verify (actors wired from the XDF, raw bits between actors,
 two images in a row). The parallel design must print the same output bits as today's design and leave no
 word on any stream, at S = 1 and P = 1 everywhere, at the (S, P) of the chooser for a high frame rate,
 and at hand-picked mixed widths, where width converters are needed. Also checked: the (S, P) in the json,
@@ -27,7 +27,7 @@ from onnx import helper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
-from verify import VITIS_INCLUDE, simulate
+from qonnx2mdc.verify import VITIS_INCLUDE, simulate
 from test_exact_add_concat_gemm import quant, save
 
 
@@ -85,8 +85,8 @@ def build_residual(path):
 
 
 def design(tmp, model_path, tag, **kw):
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     out = os.path.join(tmp, tag)
     backend(out, frontend(model_path, out), **kw)
     return os.path.join(out, "example_output")
@@ -163,7 +163,7 @@ def test_residual_model():
 
 def test_skip_fifo_in_words():
     """The skip FIFO depth of a residual Add, in words of the S of that Add, a power of two, at least 64."""
-    from perf_model import skip_fifo_words
+    from qonnx2mdc.perf_model import skip_fifo_words
     depths = {("Add_0", "t"): 4096, ("Add_1", "u"): 100}
     for s, words in [(1, 4096), (2, 2048), (3, 2048), (8, 512), (128, 64)]:
         assert skip_fifo_words(depths, {"Add_0": s}) == {("Add_0", "t"): words, ("Add_1", "u"): 128}, s

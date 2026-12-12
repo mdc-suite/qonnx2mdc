@@ -3,20 +3,20 @@
 # Authors: Francesco Ratto, Federico Manca (<name>.<surname>@unica.it)
 from qonnx.transformation.base import Transformation
 from qonnx.transformation.quant_constant_folding import FoldTransposeIntoQuantInit
-from transformations.fold_quant_weights import FoldQuantWeights
-from transformations.matmul_to_gemm import MatMul_to_Gemm
-from transformations.remove_transpose import RemoveTranspose
-from transformations.remove_reshape import RemoveReshape
-from transformations.remove_identity import RemoveIdentityOperations
-from transformations.remove_flatten import RemoveFlatten
-from transformations.remove_squeeze import RemoveSqueeze
-from transformations.foldaddintoconv import FoldAddIntoConv
-from transformations.inttofixed_quant import IntToFixedQuant
+from qonnx2mdc.transformations.fold_quant_weights import FoldQuantWeights
+from qonnx2mdc.transformations.matmul_to_gemm import MatMul_to_Gemm
+from qonnx2mdc.transformations.remove_transpose import RemoveTranspose
+from qonnx2mdc.transformations.remove_reshape import RemoveReshape
+from qonnx2mdc.transformations.remove_identity import RemoveIdentityOperations
+from qonnx2mdc.transformations.remove_flatten import RemoveFlatten
+from qonnx2mdc.transformations.remove_squeeze import RemoveSqueeze
+from qonnx2mdc.transformations.foldaddintoconv import FoldAddIntoConv
+from qonnx2mdc.transformations.inttofixed_quant import IntToFixedQuant
 from qonnx.transformation.infer_shapes import InferShapes
-from transformations.set_4d_shape import Set4D
-from transformations.fold_input_quant import FoldInputQuant
-from transformations.reduce_mean_to_gap import ReduceMeanToGAP
-from transformations.flatten_weights_to_hwc import FlattenWeightsToHWC
+from qonnx2mdc.transformations.set_4d_shape import Set4D
+from qonnx2mdc.transformations.fold_input_quant import FoldInputQuant
+from qonnx2mdc.transformations.reduce_mean_to_gap import ReduceMeanToGAP
+from qonnx2mdc.transformations.flatten_weights_to_hwc import FlattenWeightsToHWC
 
 import re
 

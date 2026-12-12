@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import test_flatten_last
 import test_quant_after_bn_add
 
-from verify import VITIS_INCLUDE
+from qonnx2mdc.verify import VITIS_INCLUDE
 
 
 def split_args(text):
@@ -38,8 +38,8 @@ def split_args(text):
 
 
 def check_model(build_model, **kwargs):
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     if not os.path.isdir(VITIS_INCLUDE):
         print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)

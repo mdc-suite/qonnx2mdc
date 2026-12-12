@@ -4,7 +4,7 @@
 
 from qonnx.transformation.base import Transformation
 
-from transformations.remove_identity import bypass_node
+from qonnx2mdc.transformations.remove_identity import bypass_node
 
 
 class RemoveReshape(Transformation):

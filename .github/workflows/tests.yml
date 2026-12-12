@@ -7,11 +7,23 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the versions in requirements.txt, then the newest versions pyproject.toml allows
+          - python: "3.10"
+            deps: pinned
+          - python: "3.12"
+            deps: latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
-      - run: pip install -r requirements.txt
+          python-version: ${{ matrix.python }}
+      - if: matrix.deps == 'pinned'
+        run: pip install -r requirements.txt
+      - run: pip install -e .
       # the Vitis HLS headers are not available here: the C simulation checks print SKIP
       - run: bash tests/run_all.sh
+      - run: qonnx2mdc --help && qonnx2mdc-verify --help

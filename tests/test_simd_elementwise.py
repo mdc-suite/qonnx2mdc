@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_exact_add_concat_gemm import quant, save
 
-from verify import VITIS_INCLUDE
+from qonnx2mdc.verify import VITIS_INCLUDE
 ACTORS = ["BatchNormalization_0", "Relu_0", "Add_0", "Concat_0", "GlobalAveragePool_0"]
 
 
@@ -46,8 +46,8 @@ def build(path):
 
 
 def generate(tmp, model_path, simd):
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     out = os.path.join(tmp, "out_s%d" % (max(simd.values()) if simd else 1))
     model = frontend(model_path, out)
     backend(out, model, simd=simd)

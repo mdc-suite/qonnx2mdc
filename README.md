@@ -1,7 +1,7 @@
 # qonnx2mdc
 
 [![tests](https://github.com/mdc-suite/qonnx2mdc/actions/workflows/tests.yml/badge.svg)](https://github.com/mdc-suite/qonnx2mdc/actions/workflows/tests.yml)
-[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
+[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/mdc-suite/qonnx2mdc/blob/main/LICENSE)
 [![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org/)
 
 **From a quantized neural network to a dataflow FPGA accelerator, and to reconfigurable accelerators that run
@@ -24,7 +24,7 @@ into one reconfigurable datapath that shares the actors they have in common.
   allow it.
 - **Exact fixed-point arithmetic.** Every type is derived from the QONNX quantizers (power-of-two scales map
   onto `ap_fixed`); accumulators and residual sums are sized so they never round or overflow.
-- **Verification built in.** `verify.py` runs the generated whole-network testbench and the QONNX executor on
+- **Verification built in.** `qonnx2mdc-verify` runs the generated whole-network testbench and the QONNX executor on
   the same inputs and reports the difference, the top-1 accuracy of both, and any word left on the streams.
 - **Mobile CNN layers.** Standard, grouped and depthwise convolutions, residual additions, concatenation,
   pooling, batch normalization and dense layers.
@@ -50,14 +50,14 @@ flowchart LR
     C --> F["whole-network<br/>C++ testbench"]
     E --> G["MDC<br/>reconfigurable datapath"]
     D --> H["Vitis HLS / Vivado"]
-    F --> I["verify.py<br/>against QONNX"]
+    F --> I["qonnx2mdc-verify<br/>against QONNX"]
 ```
 
-1. The **frontend** (`src/frontend.py`, `src/transformations/`) cleans the graph: it removes reshapes,
+1. The **frontend** (`frontend.py`, `transformations/`) cleans the graph: it removes reshapes,
    transposes, flattens and identities (reordering dense weights where a flatten changes the order), folds
    quantized weights and biases, turns integer quantization into fixed point and MatMul into Gemm. The result
    is saved as `new_qonnx_model.onnx`.
-2. The **backend** (`src/backend.py`, `src/writers/`) infers the fixed-point type of every tensor
+2. The **backend** (`backend.py`, `writers/`) infers the fixed-point type of every tensor
    (`json.json`), chooses the parallelism of every layer (`perf_report.txt`), and writes the actors, the
    network and the scripts.
 
@@ -82,9 +82,15 @@ A model with any other operator is refused with an error that names it.
 Python 3.10 on Linux.
 
 ```bash
+pip install qonnx2mdc
+```
+
+This installs two commands, `qonnx2mdc` and `qonnx2mdc-verify`. For development, from a clone:
+
+```bash
 git clone https://github.com/mdc-suite/qonnx2mdc.git
 cd qonnx2mdc
-pip install -r requirements.txt
+pip install -e .
 ```
 
 To synthesize the actors you need [Vitis HLS](https://www.amd.com/en/products/software/adaptive-socs-and-fpgas/vitis/vitis-hls.html);
@@ -101,14 +107,13 @@ docker run -it --rm -v "$PWD":/work -w /work qonnx2mdc bash
 ## Quick start
 
 ```bash
-cd src
-python qonnx2mdc.py model.onnx out                          # generate
+qonnx2mdc model.onnx out                                    # generate
 export VITIS_INCLUDE=<Vitis_HLS>/include
-python verify.py model.onnx out --images 16                 # check against QONNX
+qonnx2mdc-verify model.onnx out --images 16                 # check against QONNX
 cd out/example_output/Cpp && vitis_hls -f TCL_file.tcl      # synthesize every actor
 ```
 
-Options of `qonnx2mdc.py`:
+Options of `qonnx2mdc`:
 
 | Option | Meaning |
 |---|---|
@@ -130,14 +135,14 @@ out/
     └── HLS/fifo_gen.v      # FIFO that connects the actors
 ```
 
-`verify.py MODEL OUT` builds `Cpp/Testbench_vitis_hls.cpp` (the actors wired as in the XDF, raw bits between
+`qonnx2mdc-verify MODEL OUT` builds `Cpp/Testbench_vitis_hls.cpp` (the actors wired as in the XDF, raw bits between
 them as in the FIFOs), runs random inputs or `--inputs x.npy [--labels y.npy]`, and exits with an error if a
 word is left on a stream or the difference from QONNX is above `--tolerance` (a fraction of the output range,
 default 2 %).
 
 ## Examples
 
-[`examples/`](examples) trains small networks with QKeras and Brevitas, generates them and verifies them:
+[`examples/`](https://github.com/mdc-suite/qonnx2mdc/tree/main/examples) trains small networks with QKeras and Brevitas, generates them and verifies them:
 a CNN, a depthwise-separable residual network, and two networks merged into one reconfigurable accelerator.
 
 ## Tests
@@ -154,9 +159,9 @@ same for every model in the folder `QONNX2MDC_MODELS`.
 ## Project layout
 
 ```
-src/
-├── qonnx2mdc.py        # command line
-├── verify.py           # generated design against the QONNX model
+src/qonnx2mdc/
+├── cli.py              # the qonnx2mdc command
+├── verify.py           # the qonnx2mdc-verify command: generated design against the QONNX model
 ├── frontend.py         # load and transform the model
 ├── converter.py        # order of the graph passes
 ├── checks.py           # model checks before the backend
@@ -175,7 +180,7 @@ Funded by the European Union, by grant No. 101135183. Views and opinions express
 
 ## License
 
-BSD 3-Clause. See [LICENSE](LICENSE).
+BSD 3-Clause. See [LICENSE](https://github.com/mdc-suite/qonnx2mdc/blob/main/LICENSE).
 
 ## Citation
 

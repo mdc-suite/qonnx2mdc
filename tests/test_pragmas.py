@@ -20,8 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
 def test_no_data_pack():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     from test_backend_checks import save_conv_then
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -35,8 +35,8 @@ def test_no_data_pack():
 
 
 def test_line_buffer_has_no_false_dependence():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     from test_backend_checks import save_conv_then
 
     with tempfile.TemporaryDirectory() as tmp:

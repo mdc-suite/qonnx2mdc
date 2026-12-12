@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from backend import generate_FIFO_file
+from qonnx2mdc.backend import generate_FIFO_file
 
 TB = """
 `timescale 1ns / 1ps

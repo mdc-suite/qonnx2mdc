@@ -11,12 +11,8 @@ Needs PyTorch, torchvision and Brevitas for `train.py`, `requirements.txt` for t
 ```bash
 cd examples/residual_brevitas
 python train.py                          # model.onnx, test_images.npy, test_labels.npy (about 30 s on a GPU)
-
-cd ../../src
-python qonnx2mdc.py ../examples/residual_brevitas/model.onnx ../examples/residual_brevitas/out \
-       --parallel --target-fps 5000
-python verify.py ../examples/residual_brevitas/model.onnx ../examples/residual_brevitas/out \
-       --inputs ../examples/residual_brevitas/test_images.npy --labels ../examples/residual_brevitas/test_labels.npy
+qonnx2mdc model.onnx out --parallel --target-fps 5000
+qonnx2mdc-verify model.onnx out --inputs test_images.npy --labels test_labels.npy
 ```
 
 A run of this example printed:

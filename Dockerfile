@@ -20,3 +20,8 @@ RUN ln -s /opt/python3.10.10/bin/pip3.10 /usr/bin/pip3
 # the tool and its tests, plus the packages of the QKeras examples
 COPY requirements.txt requirements-examples.txt ./
 RUN pip3 install -r requirements-examples.txt
+
+# the qonnx2mdc and qonnx2mdc-verify commands
+COPY . /opt/qonnx2mdc
+RUN pip3 install /opt/qonnx2mdc
+ENV PATH="/opt/python3.10.10/bin:${PATH}"

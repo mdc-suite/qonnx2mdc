@@ -2,9 +2,9 @@
 # Licensed under BSD 3-Clause License (see LICENSE)
 """Check a generated design against the QONNX model it came from.
 
-    python verify.py MODEL.onnx OUTPUT_DIR [--images N] [--inputs x.npy [--labels y.npy]] [--tolerance T]
+    qonnx2mdc-verify MODEL.onnx OUTPUT_DIR [--images N] [--inputs x.npy [--labels y.npy]] [--tolerance T]
 
-OUTPUT_DIR is the folder given to qonnx2mdc.py. The whole-network C++ testbench that the backend writes
+OUTPUT_DIR is the folder given to qonnx2mdc. The whole-network C++ testbench that the backend writes
 (Cpp/Testbench_vitis_hls.cpp: the actors wired as in the XDF, raw bits between them as in the FIFOs) is built
 with make and g++ and run on N inputs, random in [0, 1) or the rows of x.npy (each in the layout of the model
 input). The same inputs go through the QONNX executor on MODEL.onnx. The script prints the largest difference,
@@ -116,8 +116,8 @@ def verify(model_path, output_dir, inputs):
 
 def main():
     parser = argparse.ArgumentParser(description="Check a generated design against its QONNX model.")
-    parser.add_argument("model", help="the QONNX model given to qonnx2mdc.py")
-    parser.add_argument("output_dir", help="the output folder given to qonnx2mdc.py")
+    parser.add_argument("model", help="the QONNX model given to qonnx2mdc")
+    parser.add_argument("output_dir", help="the output folder given to qonnx2mdc")
     parser.add_argument("--images", type=int, default=8, help="random inputs to run (default 8)")
     parser.add_argument("--inputs", help=".npy file of model inputs, first axis = image (instead of random ones)")
     parser.add_argument("--labels", help=".npy file of the class of each input (with --inputs): prints top-1 accuracy")

@@ -38,8 +38,8 @@ def save_conv_then(path, op_type, kernel=3, pads=(1, 1, 1, 1), dilations=(1, 1))
 
 
 def test_unsupported_op_is_refused():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -53,8 +53,8 @@ def test_unsupported_op_is_refused():
 
 
 def test_conv_window_attributes_are_checked():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -71,8 +71,8 @@ def test_conv_window_attributes_are_checked():
 
 def test_relu_as_last_node():
     """Conv_0 -> Relu_0 as the network output: writeJson read the node after the Relu and crashed."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
     nodes = [helper.make_node("Conv", ["x", "w", "b"], ["y"], kernel_shape=[3, 3], pads=[1, 1, 1, 1], name="Conv_0"),
@@ -86,8 +86,8 @@ def test_relu_as_last_node():
         model_path = os.path.join(tmp, "m.onnx")
         onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]), model_path)
         model = frontend(model_path)
-        from backend import writeJson
-        from writers.Initializer import Initializer
+        from qonnx2mdc.backend import writeJson
+        from qonnx2mdc.writers.Initializer import Initializer
         writeJson(model, os.path.join(tmp, "json.json"), Initializer(model))
         sizes = json.load(open(os.path.join(tmp, "json.json")))
         assert sizes["Relu_0"]["OUTPUT"] == [32, 16], sizes["Relu_0"]     # no Quant after it: the default
@@ -101,8 +101,8 @@ def test_relu_as_last_node():
 def test_quant_right_after_conv_is_refused():
     """Conv_0 -> Quant_0 -> Relu_0: the pe would write its accumulator type and the Quant rounding
     would be lost (before: a TypeError in the XDF writer). Now refused with the Conv name."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     from test_quant_nodes import build_act_quant_model
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -136,8 +136,8 @@ def save_conv_relu_pool(path, **pool_attrs):
 def test_maxpool_attributes():
     """No strides attribute means stride 1 (ONNX default); the writer used stride 0, which never
     moves the window. Pads are refused: the window loop does not pad."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -158,8 +158,8 @@ def test_maxpool_attributes():
 def test_quant_found_by_op_type():
     """Conv_0 -> Relu_0 -> activation Quant named "Act_0" -> Conv_1. The previous layer of Conv_1
     is Relu_0; the Quant used to be recognised only when "Quant" was in its name."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     rng = np.random.default_rng(0)
     w = {n: np.round(rng.uniform(-1, 1, (4, c, 3, 3)) * 64) / 64 for n, c in (("w0", 3), ("w1", 4))}
@@ -188,7 +188,7 @@ def test_quant_found_by_op_type():
 def test_chw_of_shapes():
     """Writers read (channels, height, width) from a 4D or 2D shape. The 2D branch of four writers
     read shape[2], an IndexError for an [N, 1] shape, and unpacked two values into three otherwise."""
-    from writers.HLSWriter import HLSWriter
+    from qonnx2mdc.writers.HLSWriter import HLSWriter
 
     assert HLSWriter.chw([1, 8, 5, 5]) == (8, 5, 5)
     assert HLSWriter.chw([1, 10]) == (1, 1, 10)
@@ -205,8 +205,8 @@ def test_chw_of_shapes():
 def test_node_name_is_checked():
     """A node name is used as a folder name and as a C++ function name; "../x" used to create a
     folder outside the output folder."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -225,8 +225,8 @@ def test_node_name_is_checked():
 def test_xdf_source_by_exact_tensor_name():
     """Conv_0 writes tensor "a_long", Relu_0 writes "a", MaxPool_0 reads "a". The XDF writer found the
     source of a tensor with a substring test, so "_a" matched Conv_0's "_a_long" first."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
     nodes = [helper.make_node("Conv", ["x", "w", "b"], ["a_long"], kernel_shape=[3, 3], pads=[1, 1, 1, 1], name="Conv_0"),
@@ -251,7 +251,7 @@ def test_xdf_source_by_exact_tensor_name():
 
 def test_type_tag():
     """One rule for the type suffix of every layer (it was copied in 35 places)."""
-    from writers.HLSWriter import type_tag
+    from qonnx2mdc.writers.HLSWriter import type_tag
 
     assert [type_tag(n) for n in ("Conv_3", "Concat_1", "GlobalAveragePool_0", "Relu_12")] == \
         ["c3", "cat1", "gap0", "r12"]
@@ -266,7 +266,7 @@ def test_type_tag():
 def test_tcl_writer_cleans_hls_folder_with_subfolders():
     """The TCL writer empties HLS/ except fifo_gen.v; a folder in it (an old Vitis project)
     made os.remove fail with IsADirectoryError."""
-    from writers.TCLWriter import TCLWriter
+    from qonnx2mdc.writers.TCLWriter import TCLWriter
 
     with tempfile.TemporaryDirectory() as tmp:
         hls = os.path.join(tmp, "HLS")
@@ -280,8 +280,8 @@ def test_tcl_writer_cleans_hls_folder_with_subfolders():
 def test_backend_keeps_the_model():
     """The backend put every node in the qonnx custom domain, so after it a Conv was no longer a
     standard ONNX op and the model could not be run or saved as valid ONNX."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -295,8 +295,8 @@ def test_backend_keeps_the_model():
 def test_tensor_names_with_slashes_and_dots():
     """PyTorch exports name tensors like "/conv1/Conv_output_0" and "input.1". The Initializer
     rewrote node inputs (not outputs) to "_conv1_Conv_output_0", so layers lost their links."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     w = np.round(np.random.default_rng(0).uniform(-1, 1, (4, 3, 3, 3)) * 64) / 64
     y, r = "/conv1/Conv_output_0", "/relu/Relu_output_0"

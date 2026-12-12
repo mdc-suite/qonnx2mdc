@@ -13,14 +13,11 @@ Needs `pip install -r requirements-examples.txt`, and for the check `g++`, `make
 ```bash
 cd examples/reconfigurable_mdc
 python train.py                          # model_a.onnx, model_b.onnx, test_images.npy, test_labels.npy
-
-cd ../../src
 for n in a b; do
-    python qonnx2mdc.py ../examples/reconfigurable_mdc/model_$n.onnx ../examples/reconfigurable_mdc/out_$n
-    python verify.py ../examples/reconfigurable_mdc/model_$n.onnx ../examples/reconfigurable_mdc/out_$n \
-           --inputs ../examples/reconfigurable_mdc/test_images.npy --labels ../examples/reconfigurable_mdc/test_labels.npy
+    qonnx2mdc model_$n.onnx out_$n
+    qonnx2mdc-verify model_$n.onnx out_$n --inputs test_images.npy --labels test_labels.npy
 done
-diff -rq ../examples/reconfigurable_mdc/out_a/example_output/CAL ../examples/reconfigurable_mdc/out_b/example_output/CAL
+diff -rq out_a/example_output/CAL out_b/example_output/CAL
 ```
 
 A run of this example printed top-1 accuracy 99.5 % for A and 99.0 % for B, equal on the hardware and in

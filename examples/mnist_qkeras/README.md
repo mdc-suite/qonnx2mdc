@@ -9,14 +9,11 @@ Needs `pip install -r requirements-examples.txt`, and for the check `g++`, `make
 ```bash
 cd examples/mnist_qkeras
 python train.py                          # model.onnx, test_images.npy, test_labels.npy (about 10 s)
-
-cd ../../src
-python qonnx2mdc.py ../examples/mnist_qkeras/model.onnx ../examples/mnist_qkeras/out
-python verify.py ../examples/mnist_qkeras/model.onnx ../examples/mnist_qkeras/out \
-       --inputs ../examples/mnist_qkeras/test_images.npy --labels ../examples/mnist_qkeras/test_labels.npy
+qonnx2mdc model.onnx out
+qonnx2mdc-verify model.onnx out --inputs test_images.npy --labels test_labels.npy
 ```
 
-`verify.py` runs the 200 test images through the generated C++ dataflow network and through the QONNX
+`qonnx2mdc-verify` runs the 200 test images through the generated C++ dataflow network and through the QONNX
 executor. A run of this example printed (the accuracy changes a little from one training run to the next):
 
 ```
@@ -28,8 +25,7 @@ The same model as a parallel design (several channels per stream word, several o
 20 000 images/s at 200 MHz:
 
 ```bash
-python qonnx2mdc.py ../examples/mnist_qkeras/model.onnx ../examples/mnist_qkeras/out_parallel \
-       --parallel --target-fps 20000 --clock-mhz 200
+qonnx2mdc model.onnx out_parallel --parallel --target-fps 20000 --clock-mhz 200
 ```
 
 `out*/example_output/perf_report.txt` lists the cycles per image and the multipliers of every actor;

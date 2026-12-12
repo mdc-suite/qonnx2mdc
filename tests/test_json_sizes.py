@@ -24,9 +24,9 @@ MODELS = os.path.join(os.path.dirname(__file__), "..", "Mnist_Training")
 def build_json(model_path):
     """Run frontend + writeJson the way backend() does; return (model, json dict)."""
     import json
-    from frontend import frontend
-    from backend import writeJson
-    from writers.Initializer import Initializer
+    from qonnx2mdc.frontend import frontend
+    from qonnx2mdc.backend import writeJson
+    from qonnx2mdc.writers.Initializer import Initializer
 
     with tempfile.TemporaryDirectory() as tmp:
         local = os.path.join(tmp, "m.onnx")

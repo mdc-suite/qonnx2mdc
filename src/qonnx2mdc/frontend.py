@@ -6,8 +6,8 @@ import os
 import sys
 import onnx
 from qonnx.core.modelwrapper import ModelWrapper as mw
-from converter import Converter_qonnx
-from checks import check_model
+from qonnx2mdc.converter import Converter_qonnx
+from qonnx2mdc.checks import check_model
 
 
 def frontend(onnx_path = "None", out_dir = None):

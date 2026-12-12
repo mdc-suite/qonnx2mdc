@@ -20,7 +20,7 @@ from onnx import helper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
-from verify import VITIS_INCLUDE, simulate
+from qonnx2mdc.verify import VITIS_INCLUDE, simulate
 from test_exact_add_concat_gemm import quant, save
 from test_parallel_backend import design
 

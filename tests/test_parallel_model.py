@@ -17,7 +17,7 @@ from qonnx.core.modelwrapper import ModelWrapper
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from perf_model import choose_parallel, par_widths, parallel_cycles
+from qonnx2mdc.perf_model import choose_parallel, par_widths, parallel_cycles
 
 
 def pw_dw():
@@ -96,7 +96,7 @@ def test_choose():
 def test_word_limit():
     """With the bit widths, no chosen word is wider than MAX_WORD_BITS (AP_INT_MAX_W), even when the period
     asks for the widest (S, P)."""
-    from perf_model import MAX_WORD_BITS, _word_bits
+    from qonnx2mdc.perf_model import MAX_WORD_BITS, _word_bits
     m = pw_dw()
     bits = {"Conv_0": (64, 32), "Relu_0": (32, 0), "Conv_1": (64, 32)}
     # without the bits: the fastest widths, Conv_1 at S = 16 has a 9 * 16 * 64 = 9216-bit window
@@ -112,8 +112,8 @@ def test_word_limit():
 
 
 def test_clock_mhz():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     from test_backend_checks import save_conv_then
 
     with tempfile.TemporaryDirectory() as tmp:

@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_parallel_backend import build_residual, design
-from writers.XDFWriter import FIFO_DEPTH
+from qonnx2mdc.writers.XDFWriter import FIFO_DEPTH
 
 
 def depths(example_output):

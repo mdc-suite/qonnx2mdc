@@ -17,7 +17,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
-from verify import VITIS_INCLUDE, simulate
+from qonnx2mdc.verify import VITIS_INCLUDE, simulate
 from test_parallel_backend import build_pool, build_residual, design
 
 

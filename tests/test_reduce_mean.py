@@ -15,7 +15,7 @@ from qonnx.core.modelwrapper import ModelWrapper
 from qonnx.core.onnx_exec import execute_onnx
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from transformations.reduce_mean_to_gap import ReduceMeanToGAP
+from qonnx2mdc.transformations.reduce_mean_to_gap import ReduceMeanToGAP
 
 
 def model(opset, axes, keepdims=1):

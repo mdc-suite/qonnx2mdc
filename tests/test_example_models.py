@@ -5,7 +5,7 @@ and in the parallel design (backend(..., parallel=True)):
 - the frontend and backend run without error;
 - every CAL port has the width of its HLS stream (port_mismatches of test_cal_sizes);
 - the generated whole-network testbench runs one random image, leaves no word on any stream, and its
-  output agrees with the QONNX executor on the original model within TOLERANCE (src/verify.py).
+  output agrees with the QONNX executor on the original model within TOLERANCE (qonnx2mdc.verify).
 
 The models are not part of the repository; without them the test prints SKIP.
 
@@ -22,7 +22,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_cal_sizes import port_mismatches
-from verify import VITIS_INCLUDE, verify
+from qonnx2mdc.verify import VITIS_INCLUDE, verify
 
 MODELS = os.environ.get("QONNX2MDC_MODELS", os.path.join(os.path.dirname(__file__), "..", "Mnist_Training"))
 # largest |hardware - QONNX| accepted: the fixed-point types round each layer (the MNIST models reach one
@@ -31,9 +31,9 @@ TOLERANCE = 0.05
 
 
 def check_model(path, parallel):
-    from backend import backend
-    from frontend import frontend
-    from verify import load_model
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
+    from qonnx2mdc.verify import load_model
     model = load_model(path)
     shape = model.get_tensor_shape(model.graph.input[0].name)[1:]
     x = np.random.default_rng(0).uniform(0, 1, [1] + shape).astype(np.float32)

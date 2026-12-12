@@ -13,7 +13,7 @@ from qonnx.transformation.quant_constant_folding import FoldTransposeIntoQuantIn
 from qonnx.transformation.remove import remove_node_and_rewire
 from qonnx.core.datatype import FixedPointType
 from math import ceil, log2
-from transformations.inttofixed_quant import quant_type
+from qonnx2mdc.transformations.inttofixed_quant import quant_type
 
 class FoldQuantWeights(Transformation):
     """Merges Quant nodes, which are used as weights into the initializer

@@ -44,9 +44,9 @@ int main(int argc, char** argv) {
 
 def generate(tmp, trans_b):
     """Network with today's actors; returns the GemmWriter of Gemm_0 and the output folder."""
-    from writers import GemmWriter
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.writers import GemmWriter
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     made = []
     original = GemmWriter.write_HLS
 
@@ -75,7 +75,7 @@ def run(d, values, s, p):
         act, elem = re.sub(r"^WORD\d+_", "", in_t), re.sub(r"^WORD\d+_", "", out_t)
         pack = f"for (int l = 0; l < {s}; l++) set_lane<{act}, {s}>(w, l, ({act})v[i * {s} + l]);"
         unpack = f'for (int l = 0; l < {p}; l++) printf("%.12g\\n", get_lane<{elem}, {p}>(w, l).to_double());'
-    shutil.copy(os.path.join(os.path.dirname(__file__), "..", "src", "templates", "stream_width_convert.h"), d)
+    shutil.copy(os.path.join(os.path.dirname(__file__), "..", "src", "qonnx2mdc", "templates", "stream_width_convert.h"), d)
     src = HARNESS
     for key, val in [("NVALUES", str(len(values))), ("IN_T", in_t), ("OUT_T", out_t), ("@PACK@", pack),
                      ("@UNPACK@", unpack), ("/ S;", f"/ {s};")]:

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
 def test_float_to_fixed_saturates():
-    from writers.BatchNormalizationWriter import float_to_fixed
+    from qonnx2mdc.writers.BatchNormalizationWriter import float_to_fixed
 
     out = float_to_fixed(np.array([40000.0, -40000.0, 1.5, 2.0 ** -17 * 3]))
     assert out[0] == 2.0 ** 15 - 2.0 ** -16, out[0]          # largest ap_fixed<32,16>

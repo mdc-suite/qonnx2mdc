@@ -8,7 +8,7 @@ weight rows. Keras models flatten after a Transpose to NHWC and are not changed 
 Models (NCHW, 8 channels of 4x4 before the flatten):
   pool: the pool model of test_parallel_backend, Conv_1 -> Flatten -> MatMul + Add -> Sigmoid
   reshape: the same with Reshape to [1, 128] and a Gemm with transB = 1 (the PyTorch Linear export)
-Check: the generated design (today's and parallel) against the QONNX executor, through src/verify.py.
+Check: the generated design (today's and parallel) against the QONNX executor, through qonnx2mdc.verify.
 
 Run: python tests/test_flatten_order.py
 Needs: make, g++ and the Vitis HLS include folder (VITIS_INCLUDE).
@@ -24,7 +24,7 @@ from onnx import helper, numpy_helper
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_parallel_backend import build_pool
-from verify import VITIS_INCLUDE, verify
+from qonnx2mdc.verify import VITIS_INCLUDE, verify
 
 
 def build_reshape_gemm(path):
@@ -55,8 +55,8 @@ def build_reshape_gemm(path):
 
 
 def check(build):
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     x = np.random.default_rng(0).uniform(0, 1, (4, 2, 8, 8)).astype(np.float32)
     with tempfile.TemporaryDirectory() as tmp:
         model = os.path.join(tmp, "m.onnx")

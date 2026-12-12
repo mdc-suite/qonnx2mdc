@@ -5,7 +5,7 @@ intermediate shapes undeclared. The frontend refused the names and crashed on th
 It now infers the shapes and, when a name is not a C identifier, renames every node Conv_0, Conv_1, ...
 
 Model: the pool model of test_parallel_backend with module-path node names and no value_info.
-Check: the generated design against the QONNX executor (src/verify.py), and the node names after the frontend.
+Check: the generated design against the QONNX executor (qonnx2mdc.verify), and the node names after the frontend.
 
 Run: python tests/test_pytorch_export.py
 Needs: make, g++ and the Vitis HLS include folder (VITIS_INCLUDE).
@@ -21,7 +21,7 @@ import onnx
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_parallel_backend import build_pool
-from verify import VITIS_INCLUDE, verify
+from qonnx2mdc.verify import VITIS_INCLUDE, verify
 
 
 def build_export_like(path):
@@ -37,8 +37,8 @@ def test_module_path_names_and_missing_shapes():
     if not os.path.isdir(VITIS_INCLUDE):
         print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
         return
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     with tempfile.TemporaryDirectory() as tmp:
         model = os.path.join(tmp, "m.onnx")
         build_export_like(model)

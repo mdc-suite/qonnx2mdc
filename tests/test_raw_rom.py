@@ -18,10 +18,10 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
-from verify import VITIS_INCLUDE
-from writers.ConvWriter import raw_rom
+from qonnx2mdc.verify import VITIS_INCLUDE
+from qonnx2mdc.writers.ConvWriter import raw_rom
 
-TEMPLATES = os.path.join(os.path.dirname(__file__), "..", "src", "templates")
+TEMPLATES = os.path.join(os.path.dirname(__file__), "..", "src", "qonnx2mdc", "templates")
 
 
 def test_raw_rom_matches_literal_cast():

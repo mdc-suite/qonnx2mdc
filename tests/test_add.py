@@ -19,7 +19,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from verify import VITIS_INCLUDE
+from qonnx2mdc.verify import VITIS_INCLUDE
 TOLERANCE = 1e-2
 
 HARNESS = r"""
@@ -94,8 +94,8 @@ def test_add_matches_onnx_runtime():
     if not os.path.isdir(VITIS_INCLUDE):
         print("SKIP: Vitis HLS include folder not found:", VITIS_INCLUDE)
         return
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")

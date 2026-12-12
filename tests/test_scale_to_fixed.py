@@ -24,7 +24,7 @@ RELU6_SCALE = 6 / 255       # unsigned 8 bit up to 6: the step becomes 2^-5
 
 
 def test_fixed_point_type_covers_quant_range():
-    from transformations.inttofixed_quant import fixed_point_type
+    from qonnx2mdc.transformations.inttofixed_quant import fixed_point_type
 
     cases = [  # scale, bits, signed, expected type
         (RELU6_SCALE, 8, False, "FIXED<9,4>"),   # 0 .. 6 needs 4 integer bits plus the sign
@@ -79,8 +79,8 @@ def build_model(path):
 
 
 def test_weights_and_activations_keep_brevitas_values():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")

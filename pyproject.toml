@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qonnx2mdc"
+version = "1.1.0"
+description = "Streaming dataflow FPGA accelerators for quantized CNNs from QONNX, and reconfigurable multi-network datapaths with MDC"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Federico Manca"},
+    {name = "Francesco Ratto"},
+    {name = "Francesca Palumbo"},
+]
+requires-python = ">=3.10"
+dependencies = [
+    "qonnx>=0.3.0,<1.0",  # qonnx 1.0 changed execute_node (opset per domain), not supported yet
+    "onnx>=1.13",
+    "onnxruntime>=1.15",
+    "numpy>=1.23",
+]
+keywords = ["fpga", "hls", "qonnx", "quantization", "cnn", "dataflow", "vitis-hls", "mdc", "reconfigurable"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Hardware",
+]
+
+[project.urls]
+Homepage = "https://github.com/mdc-suite/qonnx2mdc"
+Repository = "https://github.com/mdc-suite/qonnx2mdc"
+Issues = "https://github.com/mdc-suite/qonnx2mdc/issues"
+
+[project.scripts]
+qonnx2mdc = "qonnx2mdc.cli:main"
+qonnx2mdc-verify = "qonnx2mdc.verify:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+qonnx2mdc = ["templates/*"]

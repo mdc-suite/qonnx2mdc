@@ -1,0 +1,10 @@
+# only what the image needs: the package and its metadata (everything else stays out, local files included)
+*
+!src
+!pyproject.toml
+!README.md
+!LICENSE
+!requirements.txt
+!requirements-examples.txt
+**/__pycache__
+**/*.egg-info

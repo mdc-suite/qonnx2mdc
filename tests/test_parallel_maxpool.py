@@ -47,9 +47,9 @@ int main(int argc, char** argv) {
 
 def generate(tmp, c, h, k, pad, stride):
     """x -> Quant -> MaxPool_0 with today's actors; returns the MaxPoolWriter and the output folder."""
-    from writers import MaxPoolWriter
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.writers import MaxPoolWriter
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     made = []
     original = MaxPoolWriter.write_HLS
 
@@ -86,7 +86,7 @@ def run(d, values, s):
         act, elem = re.sub(r"^WORD\d+_", "", in_t), re.sub(r"^WORD\d+_", "", out_t)
         pack = f"for (int l = 0; l < {s}; l++) set_lane<{act}, {s}>(w, l, ({act})v[i * {s} + l]);"
         unpack = f'for (int l = 0; l < {s}; l++) printf("%.12g\\n", get_lane<{elem}, {s}>(w, l).to_double());'
-    shutil.copy(os.path.join(os.path.dirname(__file__), "..", "src", "templates", "stream_width_convert.h"), d)
+    shutil.copy(os.path.join(os.path.dirname(__file__), "..", "src", "qonnx2mdc", "templates", "stream_width_convert.h"), d)
     src = HARNESS
     for key, val in [("NVALUES", str(len(values))), ("IN_T", in_t), ("MID_T", mid), ("OUT_T", out_t),
                      ("@PACK@", pack), ("@UNPACK@", unpack), ("/ S;", f"/ {s};")]:

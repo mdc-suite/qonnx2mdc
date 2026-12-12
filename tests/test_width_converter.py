@@ -1,4 +1,4 @@
-"""Width converter actor (src/writers/WidthConverterWriter.py, src/templates/stream_width_convert.h).
+"""Width converter actor (src/qonnx2mdc/writers/WidthConverterWriter.py, src/qonnx2mdc/templates/stream_width_convert.h).
 
 For several (IN, OUT) lane pairs the generated actor is compiled with g++ and fed one image of signed
 values packed IN per word (lane 0 in the low bits); the output words, unpacked OUT per word, must give
@@ -14,9 +14,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from writers.WidthConverterWriter import WidthConverterWriter
+from qonnx2mdc.writers.WidthConverterWriter import WidthConverterWriter
 
-from verify import VITIS_INCLUDE
+from qonnx2mdc.verify import VITIS_INCLUDE
 ELEM = "ap_fixed< 9, 4, AP_RND_CONV, AP_SAT>"
 TOTAL = 48
 

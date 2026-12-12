@@ -14,8 +14,8 @@ from onnx import TensorProto, helper, numpy_helper
 from qonnx.core.modelwrapper import ModelWrapper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from transformations.remove_reshape import RemoveReshape
-from transformations.set_4d_shape import Set4D
+from qonnx2mdc.transformations.remove_reshape import RemoveReshape
+from qonnx2mdc.transformations.set_4d_shape import Set4D
 
 
 def model(ci, co, hw, k, stride, pad, out_hw):

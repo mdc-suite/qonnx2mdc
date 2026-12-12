@@ -94,8 +94,8 @@ def port_mismatches(example_output):
 
 
 def test_cal_port_sizes_match_hls_types():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -109,8 +109,8 @@ def test_cal_port_sizes_match_hls_types():
 
 def test_cal_port_sizes_parallel_design():
     """The same on the parallel design: S-wide words (ap_uint<N * T::width>), converters (ap_uint<N>)."""
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")

@@ -16,7 +16,7 @@ from test_conv_no_bias import build_model
 
 
 def test_frontend_writes_only_to_the_output_folder():
-    from frontend import frontend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         in_dir, out_dir = os.path.join(tmp, "in"), os.path.join(tmp, "out")

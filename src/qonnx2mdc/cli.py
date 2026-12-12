@@ -2,9 +2,9 @@
 # Licensed under BSD 3-Clause License (see LICENSE)
 # Authors: Francesco Ratto, Federico Manca (<name>.<surname>@unica.it)
 
-from frontend import frontend 
-from backend import backend
-from writers.TCLWriter import PART
+from qonnx2mdc.frontend import frontend 
+from qonnx2mdc.backend import backend
+from qonnx2mdc.writers.TCLWriter import PART
 
 
 def main():

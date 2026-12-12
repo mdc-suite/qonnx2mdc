@@ -26,7 +26,7 @@ from onnx import TensorProto, helper, numpy_helper
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
-from verify import VITIS_INCLUDE
+from qonnx2mdc.verify import VITIS_INCLUDE
 
 GEMM_HARNESS = r"""
 #include <hls_stream.h>
@@ -97,8 +97,8 @@ def build_gemm(path, trans_b=False):
 
 
 def generate(build, tmp):
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     model_path = os.path.join(tmp, "m.onnx")
     extra = build(model_path)
     backend(os.path.join(tmp, "out"), frontend(model_path))

@@ -66,8 +66,8 @@ def build_model(path):
 
 
 def test_quant_after_bn_and_add_sets_output():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")

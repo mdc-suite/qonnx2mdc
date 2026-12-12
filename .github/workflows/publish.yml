@@ -1,0 +1,21 @@
+name: publish
+
+# builds the package and uploads it to PyPI when a GitHub release is published;
+# PyPI trusts this workflow (trusted publishing), so no token is stored in the repository
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: pip install build && python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1

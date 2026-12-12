@@ -7,7 +7,7 @@ from onnx import TensorProto, helper, numpy_helper
 from qonnx.core.modelwrapper import ModelWrapper
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from perf_model import skip_fifo_depths
+from qonnx2mdc.perf_model import skip_fifo_depths
 
 
 def residual(c=4, hw=8):

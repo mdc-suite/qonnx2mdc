@@ -9,13 +9,13 @@ import numpy as np
 import os
 from datetime import datetime
 from onnx import helper
-from writers.Initializer import Initializer
+from qonnx2mdc.writers.Initializer import Initializer
 
-from writers import mapping        # ONNX op type -> layer writer class
-from writers.XDFWriter import XDFWriter
-from writers.TCLWriter import PART, TCLWriter
-from writers.TestBenchCppWriter import TestBenchCppWriter
-from perf_model import (CLOCK_MHZ, actor_cycles, choose_lanes, choose_parallel, parallel_cycles, report,
+from qonnx2mdc.writers import mapping        # ONNX op type -> layer writer class
+from qonnx2mdc.writers.XDFWriter import XDFWriter
+from qonnx2mdc.writers.TCLWriter import PART, TCLWriter
+from qonnx2mdc.writers.TestBenchCppWriter import TestBenchCppWriter
+from qonnx2mdc.perf_model import (CLOCK_MHZ, actor_cycles, choose_lanes, choose_parallel, parallel_cycles, report,
                         skip_fifo_depths, skip_fifo_words)
 
 

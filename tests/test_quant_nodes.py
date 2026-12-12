@@ -49,8 +49,8 @@ def build_bipolar_model(path):
 
 
 def test_bipolar_quant_weights():
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")
@@ -94,7 +94,7 @@ def build_act_quant_model(path, rounding_mode="ROUND", narrow=0):
 
 
 def test_activation_quant_attributes():
-    from frontend import frontend
+    from qonnx2mdc.frontend import frontend
 
     with tempfile.TemporaryDirectory() as tmp:
         model_path = os.path.join(tmp, "m.onnx")

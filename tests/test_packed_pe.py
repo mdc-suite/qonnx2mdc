@@ -100,7 +100,7 @@ def test_packed_pe(cases=CASES, wbits=4, extremes=False):
 
 
 def test_can_pack_limits():
-    from writers.ConvWriter import can_pack
+    from qonnx2mdc.writers.ConvWriter import can_pack
     types = """    typedef ap_fixed< 8, 4, AP_RND_CONV, AP_SAT>  ACT_a;
     typedef ap_ufixed< 8, 4, AP_RND_CONV, AP_SAT>  ACT_u;
     typedef ap_fixed< 4, 0, AP_RND_CONV, AP_SAT>  COEFF_c;

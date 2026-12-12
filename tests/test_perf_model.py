@@ -1,4 +1,4 @@
-"""Cycle model of the generated actors (src/perf_model.py).
+"""Cycle model of the generated actors (src/qonnx2mdc/perf_model.py).
 
 Counts on a small Conv -> Relu -> MaxPool model, checked by hand from the loop trip counts,
 with the pe fully unrolled and folded; the lanes chosen for a period; and every actor of the
@@ -17,8 +17,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
 def generate(tmp):
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     from test_backend_checks import save_conv_then
 
     model_path = os.path.join(tmp, "m.onnx")
@@ -29,7 +29,7 @@ def generate(tmp):
 
 
 def test_counts_and_folding():
-    from perf_model import actor_cycles
+    from qonnx2mdc.perf_model import actor_cycles
 
     with tempfile.TemporaryDirectory() as tmp:
         model = generate(tmp)
@@ -61,7 +61,7 @@ def test_counts_and_folding():
 
 
 def test_choose_lanes():
-    from perf_model import choose_lanes
+    from qonnx2mdc.perf_model import choose_lanes
 
     with tempfile.TemporaryDirectory() as tmp:
         model = generate(tmp)
@@ -75,7 +75,7 @@ def test_choose_lanes():
 
 
 def test_every_xdf_actor_has_a_row():
-    from perf_model import actor_cycles
+    from qonnx2mdc.perf_model import actor_cycles
 
     with tempfile.TemporaryDirectory() as tmp:
         model = generate(tmp)

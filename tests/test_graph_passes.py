@@ -41,7 +41,7 @@ def conv(name, inp, out, w):
 
 def test_identity_with_two_readers_and_second_port():
     """Conv_0 -> Identity_0 -> (Conv_1, and input 1 of Add_0); Add_0 = Conv_1 + Identity output."""
-    from transformations.remove_identity import RemoveIdentityOperations
+    from qonnx2mdc.transformations.remove_identity import RemoveIdentityOperations
 
     rng = np.random.default_rng(1)
     inits = {"w0": rng.standard_normal((2, 2, 1, 1)), "w1": rng.standard_normal((2, 2, 1, 1))}
@@ -57,7 +57,7 @@ def test_identity_with_two_readers_and_second_port():
 
 def test_identity_as_last_node():
     """Conv_0 -> Identity_0 -> network output: Conv_0 now writes the network output."""
-    from transformations.remove_identity import RemoveIdentityOperations
+    from qonnx2mdc.transformations.remove_identity import RemoveIdentityOperations
 
     inits = {"w0": np.random.default_rng(2).standard_normal((2, 2, 1, 1))}
     nodes = [conv("Conv_0", "x", "y", "w0"), helper.make_node("Identity", ["y"], ["o"], name="Identity_0")]
@@ -69,7 +69,7 @@ def test_identity_as_last_node():
 def test_fold_two_conv_bias_adds():
     """Conv_0 (no bias) -> Add const -> Conv_1 (with bias) -> Add const. Both Adds fold, the Convs
     keep their names and order, and Conv_1 keeps its own bias plus the constant."""
-    from transformations.foldaddintoconv import FoldAddIntoConv
+    from qonnx2mdc.transformations.foldaddintoconv import FoldAddIntoConv
 
     rng = np.random.default_rng(3)
     inits = {"w0": rng.standard_normal((2, 2, 1, 1)), "w1": rng.standard_normal((2, 2, 1, 1)),
@@ -87,7 +87,7 @@ def test_fold_two_conv_bias_adds():
 def test_matmul_add_to_gemm():
     """MatMul_0 -> Add_0 (constant on the first port) becomes a Gemm; MatMul_1 -> Add_1, whose other
     input is the Gemm output (a residual sum), is not a bias and stays as it is."""
-    from transformations.matmul_to_gemm import MatMul_to_Gemm
+    from qonnx2mdc.transformations.matmul_to_gemm import MatMul_to_Gemm
 
     rng = np.random.default_rng(4)
     inits = {"w0": rng.standard_normal((4, 4)), "w1": rng.standard_normal((4, 4)), "c0": rng.standard_normal(4)}
@@ -103,7 +103,7 @@ def test_matmul_add_to_gemm():
 
 def test_reshape_on_second_port():
     """Reshape_0 (of the network input) feeds input 1 of Add_0; input 0 is Conv_0."""
-    from transformations.remove_reshape import RemoveReshape
+    from qonnx2mdc.transformations.remove_reshape import RemoveReshape
 
     inits = {"w0": np.random.default_rng(5).standard_normal((2, 2, 1, 1)), "shape": np.array([1, 2, 4, 4])}
     nodes = [conv("Conv_0", "x", "z", "w0"),
@@ -118,7 +118,7 @@ def test_reshape_on_second_port():
 def test_set4d_maxpool_shape():
     """MaxPool 2x2, stride 2, pads 1 on a 6x6 input: (6 + 2 - 2) // 2 + 1 = 4 (pads were ignored: 3).
     A second MaxPool with no strides attribute (stride 1): 4 - 2 + 1 = 3 (was skipped)."""
-    from transformations.set_4d_shape import Set4D
+    from qonnx2mdc.transformations.set_4d_shape import Set4D
 
     nodes = [helper.make_node("MaxPool", ["x"], ["p"], kernel_shape=[2, 2], strides=[2, 2], pads=[1, 1, 1, 1],
                               name="MaxPool_0"),

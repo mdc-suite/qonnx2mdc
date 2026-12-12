@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_exact_add_concat_gemm import quant, save
 
-from verify import VITIS_INCLUDE
+from qonnx2mdc.verify import VITIS_INCLUDE
 
 
 def build(path, c, h, k, pad, stride, group):
@@ -39,9 +39,9 @@ def build(path, c, h, k, pad, stride, group):
 
 def generate(tmp, case):
     """Network with S = 1; returns the ConvWriter of Conv_0 and the output folder."""
-    from writers import ConvWriter
-    from backend import backend
-    from frontend import frontend
+    from qonnx2mdc.writers import ConvWriter
+    from qonnx2mdc.backend import backend
+    from qonnx2mdc.frontend import frontend
     made = []
     original = ConvWriter.write_HLS
 
