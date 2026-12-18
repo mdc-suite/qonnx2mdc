@@ -172,6 +172,19 @@ tests/                  # bash tests/run_all.sh
 examples/               # trained examples with QKeras and Brevitas
 ```
 
+## Publications
+
+- F. Manca, F. Ratto, C. Rubattu, L. Raffo and F. Palumbo, "Adaptive CNN Acceleration on FPGAs: Closing the Gap
+  With State-of-the-Art Solutions," *IEEE Embedded Systems Letters*, vol. 18, no. 4, pp. 257-261, Aug. 2026.
+  [doi:10.1109/LES.2025.3599237](https://doi.org/10.1109/LES.2025.3599237)
+- F. Manca, R. Testa, F. Ratto, M. Yaacoub, M. Valle, L. Raffo and F. Palumbo, "Runtime Reconfigurable FPGA
+  Accelerator for Tactile Texture Classification Based Shallow CNN," *2025 20th International Conference on PhD
+  Research in Microelectronics and Electronics (PRIME)*, Taormina, Italy, 2025, pp. 1-4.
+  [doi:10.1109/PRIME66228.2025.11203750](https://doi.org/10.1109/PRIME66228.2025.11203750)
+- F. Manca, F. Ratto and F. Palumbo, "ONNX-to-Hardware Design Flow for Adaptive Neural-Network Inference on
+  FPGAs," *Embedded Computer Systems: Architectures, Modeling, and Simulation (SAMOS 2024)*, LNCS, Springer,
+  2025, pp. 85-96. [doi:10.1007/978-3-031-78380-7_7](https://doi.org/10.1007/978-3-031-78380-7_7)
+
 ## Acknowledgements
 
 Funded by the European Union, by grant No. 101135183. Views and opinions expressed are however those of the author(s) only and do not necessarily reflect those of the European Union. Neither the European Union nor the granting authority can be held responsible for them.
