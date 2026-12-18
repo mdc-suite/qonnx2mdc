@@ -5,6 +5,7 @@ the `qonnx2mdc` command, and checks the generated design against the QONNX model
 
 | Example | Front end | What it shows |
 |---|---|---|
+| [`mnist_qkeras/tutorial.ipynb`](mnist_qkeras/tutorial.ipynb) | QKeras | Notebook tutorial: the whole flow step by step, with the generated files explained |
 | [`mnist_qkeras`](mnist_qkeras) | QKeras | The basic flow on a CNN, folded and parallel designs |
 | [`residual_brevitas`](residual_brevitas) | Brevitas (PyTorch) | Depthwise-separable and residual layers, a raw PyTorch export, a throughput target |
 | [`reconfigurable_mdc`](reconfigurable_mdc) | QKeras | Two networks sharing layers, merged by MDC into one reconfigurable accelerator |
