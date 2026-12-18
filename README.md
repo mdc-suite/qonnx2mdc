@@ -1,8 +1,9 @@
 # qonnx2mdc
 
 [![tests](https://github.com/mdc-suite/qonnx2mdc/actions/workflows/tests.yml/badge.svg)](https://github.com/mdc-suite/qonnx2mdc/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/qonnx2mdc.svg)](https://pypi.org/project/qonnx2mdc/)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/mdc-suite/qonnx2mdc/blob/main/LICENSE)
-[![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
 **From a quantized neural network to a dataflow FPGA accelerator, and to reconfigurable accelerators that run
 several networks on one datapath.**
@@ -28,16 +29,6 @@ into one reconfigurable datapath that shares the actors they have in common.
   the same inputs and reports the difference, the top-1 accuracy of both, and any word left on the streams.
 - **Mobile CNN layers.** Standard, grouped and depthwise convolutions, residual additions, concatenation,
   pooling, batch normalization and dense layers.
-
-## How it compares
-
-| | qonnx2mdc | [hls4ml](https://github.com/fastmachinelearning/hls4ml) | [FINN](https://github.com/Xilinx/finn) | [NN2FPGA](https://github.com/robertoBosio/nn2FPGA) |
-|---|---|---|---|---|
-| Input | QONNX (QKeras, Brevitas) | Keras, PyTorch, (Q)ONNX | QONNX (Brevitas) | ONNX (Brevitas) |
-| Architecture | streaming dataflow, one actor per layer stage | per-layer HLS, parallel or streaming | streaming dataflow (HLS and RTL) | streaming dataflow (HLS) |
-| Several networks in one reconfigurable datapath | yes, with MDC | no | no | no |
-| Parallelism | chosen per layer from a cycle model and a target throughput | reuse factor per layer | folding (PE, SIMD) per layer | chosen by integer programming |
-| Output | Vitis HLS C++, CAL/XDF for MDC, TCL, testbench | HLS project (bitstream for some boards) | Vivado project and bitstream | Vivado project and bitstream |
 
 ## How it works
 
@@ -79,7 +70,7 @@ A model with any other operator is refused with an error that names it.
 
 ## Installation
 
-Python 3.10 on Linux.
+Python 3.10 or newer on Linux (tested on 3.10 and 3.12).
 
 ```bash
 pip install qonnx2mdc
@@ -144,6 +135,13 @@ default 2 %).
 
 [`examples/`](https://github.com/mdc-suite/qonnx2mdc/tree/main/examples) trains small networks with QKeras and Brevitas, generates them and verifies them:
 a CNN, a depthwise-separable residual network, and two networks merged into one reconfigurable accelerator.
+To start, the notebook [`examples/mnist_qkeras/tutorial.ipynb`](https://github.com/mdc-suite/qonnx2mdc/blob/main/examples/mnist_qkeras/tutorial.ipynb)
+goes through the whole flow step by step.
+
+## Contributing
+
+Bug reports, questions and pull requests are welcome: see
+[CONTRIBUTING.md](https://github.com/mdc-suite/qonnx2mdc/blob/main/CONTRIBUTING.md).
 
 ## Tests
 
