@@ -1,6 +1,8 @@
 cff-version: 1.2.0
 message: "If you use qonnx2mdc in your research, please cite it as below."
 title: qonnx2mdc
+version: 1.1.2
+date-released: "2026-12-18"
 repository-code: "https://github.com/mdc-suite/qonnx2mdc"
 license: BSD-3-Clause
 authors:

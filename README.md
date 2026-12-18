@@ -141,7 +141,8 @@ goes through the whole flow step by step.
 ## Contributing
 
 Bug reports, questions and pull requests are welcome: see
-[CONTRIBUTING.md](https://github.com/mdc-suite/qonnx2mdc/blob/main/CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/mdc-suite/qonnx2mdc/blob/main/CONTRIBUTING.md). For questions and ideas,
+use [Discussions](https://github.com/mdc-suite/qonnx2mdc/discussions).
 
 ## Tests
 
