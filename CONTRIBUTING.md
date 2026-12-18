@@ -38,7 +38,7 @@ The "How it works" and "Project layout" sections of the [README](README.md) desc
 
 ## Help wanted: recent PyTorch versions
 
-Brevitas models exported with recent PyTorch versions do not go through qonnx2mdc 1.1.0 yet. With PyTorch
+Brevitas models exported with recent PyTorch versions do not go through qonnx2mdc yet. With PyTorch
 2.16 and Brevitas 0.13.4:
 
 - the QONNX export of Brevitas also needs the packages `onnxoptimizer` and `onnxscript`;
