@@ -4,6 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/qonnx2mdc.svg)](https://pypi.org/project/qonnx2mdc/)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/mdc-suite/qonnx2mdc/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25388381.svg)](https://doi.org/10.5281/zenodo.25388381)
 
 **From a quantized neural network to a dataflow FPGA accelerator, and to reconfigurable accelerators that run
 several networks on one datapath.**
