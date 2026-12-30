@@ -5,7 +5,8 @@ pointwise 1x1, Add), two stride-2 depthwise-separable blocks, global average poo
 8-bit weights and activations with power-of-two scales. It is trained with Brevitas, exported to QONNX as it
 comes out of `export_qonnx` (no cleanup step), and generated as a parallel design.
 
-Needs PyTorch, torchvision and Brevitas for `train.py`, `requirements.txt` for the rest, and for the check
+Needs PyTorch, torchvision and Brevitas for `train.py`, `requirements.txt` for the rest (with recent PyTorch
+versions, the Brevitas export also needs `onnxoptimizer` and `onnxscript`), and for the check
 `g++`, `make` and the Vitis HLS headers (`export VITIS_INCLUDE=<Vitis_HLS>/include`).
 
 ```bash

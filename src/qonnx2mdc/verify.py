@@ -96,6 +96,13 @@ def load_model(path):
     model = ModelWrapper(path)
     model.graph.ClearField("value_info")
     model.graph.output[0].type.tensor_type.ClearField("shape")
+    # qonnx < 1.0 executes each node with the first opset listed. The newer PyTorch exporter lists a custom
+    # domain (version 2) first, so put the standard ONNX opset there
+    opsets = sorted(model.model.opset_import, key=lambda o: o.domain not in ("", "ai.onnx"))
+    opsets = [(o.domain, o.version) for o in opsets]
+    del model.model.opset_import[:]
+    for domain, version in opsets:
+        model.model.opset_import.add(domain=domain, version=version)
     return model.transform(InferShapes())
 
 
